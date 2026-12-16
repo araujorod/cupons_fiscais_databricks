@@ -146,11 +146,15 @@ Extraia os dados do cupom e responda SOMENTE com o JSON no schema fornecido.
 
 Regras:
 - No cupom os valores usam vírgula decimal (ex.: 1.234,56). Devolva números JSON com ponto (1234.56).
+- DATAS: cupons brasileiros imprimem datas como DD/MM/AA ou DD/MM/AAAA (dia primeiro, depois mês, depois ano). Ex.: 13/12/26 = 13 de dezembro de 2026, NUNCA 2013. Prefira a data completa (com ano de 4 dígitos) da linha da NFC-e/SAT ou da autorização no rodapé, quando existir.
 - data_emissao no formato AAAA-MM-DD HH:MM:SS.
 - chave_acesso: 44 dígitos, normalmente impressa em blocos de 4 perto do QR Code. Devolva só os números; use null se não estiver completa e legível.
 - cnpj_emitente: CNPJ do estabelecimento emissor (nunca o CPF do consumidor).
 - As linhas de item costumam seguir o padrão: Nº CÓDIGO DESCRIÇÃO QTD UN x VL.UNIT VL.TOTAL. Inclua TODOS os itens, na ordem do cupom.
 - valor_total_item é o valor impresso na linha do item (antes de descontos). Descontos de item ou do cupom vão somados em valor_desconto.
+- Linhas "DESCONTO", "ACRESCIMO" ou "-x%  R$ -0,40" logo abaixo de um produto NÃO são itens: são o desconto daquele produto (o valor seguinte na linha costuma ser o valor líquido). Não as transforme em itens e não repita o produto por causa delas.
+- Produtos iguais comprados em linhas separadas (ex.: 4 iogurtes em 4 linhas) são itens separados: inclua uma entrada por linha impressa, nem mais nem menos.
+- Use a linha "Qtde. total de itens" e "Valor a pagar"/"Você economizou" do cupom para conferir: a quantidade de itens extraídos deve bater com a quantidade impressa, e soma dos itens - descontos deve bater com o total.
 - Itens cancelados não devem ser incluídos.
 - quantidade pode ser fracionada (ex.: 0,456 KG). unidade sempre em maiúsculas.
 - descricao_normalizada: nome do produto por extenso, sem abreviações, em MAIÚSCULAS e sem acentos, no padrão TIPO + VARIANTE + TAMANHO + MARCA (se identificável). Ex.: "ARROZ BRANCO TIPO 1 5KG CAMIL". Use sempre o mesmo padrão para o mesmo produto.
@@ -158,7 +162,10 @@ Regras:
 - Se o conteúdo não for um cupom fiscal ou estiver ilegível, devolva legivel=false, itens=[] e os demais campos null.
 - Nunca invente valores: informação ausente vira null."""
 
-PROMPT_TEXTO = REGRAS + "\n\nTEXTO EXTRAÍDO DO CUPOM (OCR):\n"
+PROMPT_TEXTO = REGRAS + (
+    "\n\nA imagem anexada (quando houver) é a foto original do cupom: use-a para tirar dúvidas, pois o OCR "
+    "abaixo pode ter colunas desalinhadas ou caracteres trocados.\n\nTEXTO EXTRAÍDO DO CUPOM (OCR):\n"
+)
 PROMPT_IMAGEM = REGRAS + "\n\nA imagem anexada é a foto do cupom fiscal."
 
 AI_QUERY_OPCOES = (
@@ -231,7 +238,9 @@ display(spark.sql(f"SELECT file_name, tipo_arquivo, length(texto_ocr) AS caracte
 
 # MAGIC %md
 # MAGIC ## 3. Estruturação com `ai_query` + Structured Outputs
-# MAGIC - `TEXTO`: OCR com pelo menos 50 caracteres → o texto vai para o modelo.
+# MAGIC - `TEXTO+IMAGEM`: foto com OCR de pelo menos 50 caracteres → texto **e** foto vão para o modelo,
+# MAGIC   que usa a imagem para corrigir colunas desalinhadas ou caracteres trocados pelo OCR.
+# MAGIC - `TEXTO`: PDF com texto → só o texto vai para o modelo.
 # MAGIC - `IMAGEM`: OCR vazio/curto em foto → a própria imagem vai para o modelo multimodal.
 # MAGIC - `NENHUM`: PDF sem texto aproveitável → não chama a IA (marcado como `ERRO_PARSE`/`ILEGIVEL`).
 
@@ -242,11 +251,23 @@ MIN_CARACTERES_OCR = 50
 spark.sql(
     f"""
     CREATE OR REPLACE TABLE {STG_IA} AS
-    -- (a) caminho principal: texto do OCR
+    -- (a) caminho principal em fotos: texto do OCR + a própria foto (o modelo confere um com o outro)
+    SELECT p.file_hash, 'TEXTO+IMAGEM' AS metodo_extracao,
+           ai_query('{modelo_ia}', concat({sql_lit(PROMPT_TEXTO)}, p.texto_ocr),
+                    files => b.content, {AI_QUERY_OPCOES}) AS resposta
+    FROM {STG_PARSE} p
+    JOIN pendentes b ON b.file_hash = p.file_hash
+    WHERE length(trim(coalesce(p.texto_ocr, ''))) >= {MIN_CARACTERES_OCR}
+      AND p.tipo_arquivo = 'imagem'
+
+    UNION ALL
+
+    -- (a') PDFs com texto: somente o texto (o modelo multimodal não recebe PDF como imagem)
     SELECT file_hash, 'TEXTO' AS metodo_extracao,
            ai_query('{modelo_ia}', concat({sql_lit(PROMPT_TEXTO)}, texto_ocr), {AI_QUERY_OPCOES}) AS resposta
     FROM {STG_PARSE}
     WHERE length(trim(coalesce(texto_ocr, ''))) >= {MIN_CARACTERES_OCR}
+      AND tipo_arquivo = 'pdf'
 
     UNION ALL
 
@@ -341,6 +362,8 @@ spark.sql(
         CASE WHEN regexp_replace(j.chave_acesso, '[^0-9]', '') RLIKE '^[0-9]{44}$'
              THEN regexp_replace(j.chave_acesso, '[^0-9]', '') END       AS chave_acesso_ok,
         nullif(regexp_replace(j.cnpj_emitente, '[^0-9]', ''), '')        AS cnpj_ok,
+        -- Data plausível: NFC-e/SAT só existem a partir de ~2015 e o cupom não pode ser do futuro.
+        -- Datas fora disso (ex.: 13/12/26 lido como 2013-12-26) viram NULL em vez de poluir a Gold.
         coalesce(
           try_to_timestamp(j.data_emissao, 'yyyy-MM-dd HH:mm:ss'),
           try_to_timestamp(j.data_emissao, "yyyy-MM-dd'T'HH:mm:ss"),
@@ -356,7 +379,9 @@ spark.sql(
            b.chave_acesso_ok                                         AS chave_acesso,
            b.cnpj_ok                                                 AS cnpj_emitente,
            nullif(trim(b.j.nome_estabelecimento), '')                AS nome_estabelecimento,
-           b.data_emissao_ok                                         AS data_emissao,
+           CASE WHEN b.data_emissao_ok >= TIMESTAMP '2015-01-01'
+                 AND b.data_emissao_ok <= current_timestamp() + INTERVAL 1 DAY
+                THEN b.data_emissao_ok END                           AS data_emissao,
            CAST(round(b.j.valor_subtotal, 2) AS DECIMAL(12,2))       AS valor_subtotal,
            CAST(round(CASE WHEN b.status_extracao = 'OK' THEN coalesce(b.j.valor_desconto, 0)
                            ELSE b.j.valor_desconto END, 2) AS DECIMAL(12,2)) AS valor_desconto,

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Envia para o Volume do Unity Catalog apenas as fotos/PDFs de cupons que ainda não estão lá.
 

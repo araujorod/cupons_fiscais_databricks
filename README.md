@@ -188,7 +188,7 @@ Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e im
 | `qtd_itens` | INT | Quantidade de itens extraídos |
 | `soma_itens` | DECIMAL(12,2) | Soma de `valor_total_item` |
 | `flag_divergencia_valor` | BOOLEAN | `true` se `abs(soma_itens − desconto − total) > 0,05` |
-| `metodo_extracao` | STRING | `TEXTO` (OCR + IA), `IMAGEM` (IA multimodal) ou `NENHUM` |
+| `metodo_extracao` | STRING | `TEXTO+IMAGEM` (OCR + foto), `TEXTO` (PDF), `IMAGEM` (só a foto) ou `NENHUM` |
 | `status_extracao` | STRING | `OK`, `ILEGIVEL`, `ERRO_PARSE`, `ERRO_IA`, `JSON_INVALIDO` |
 | `mensagem_erro` | STRING | Detalhe da falha |
 | `modelo_ia` | STRING | Endpoint usado |
@@ -263,13 +263,14 @@ erDiagram
    todos os elementos é concatenado e eventuais `error_status` são guardados. O resultado vai para
    `stg_extracao_parse` (Delta).
 3. **IA:** três caminhos mutuamente exclusivos, gravados em `stg_extracao_ia`:
-   - **TEXTO:** OCR com ≥ 50 caracteres → `ai_query(modelo, prompt + texto, responseFormat => ...)`.
+   - **TEXTO+IMAGEM:** foto com OCR ≥ 50 caracteres → `ai_query(modelo, prompt + texto, files => content, responseFormat => ...)`. O modelo recebe o texto **e** a foto, e usa a imagem para corrigir colunas desalinhadas pelo OCR.
+   - **TEXTO:** PDF com texto → só o texto vai para o modelo.
    - **IMAGEM:** OCR vazio/curto numa foto → `ai_query(modelo, prompt, files => content, ...)` (multimodal).
    - **NENHUM:** PDF sem texto → não chama a IA.
 4. **Validação e tipagem** (`from_json` com o mesmo schema em DDL):
    - chave de acesso: só dígitos, exatamente 44;
    - CNPJ: só dígitos;
-   - data: tentativa em vários formatos (`yyyy-MM-dd HH:mm:ss`, ISO, `dd/MM/yyyy`...);
+   - data: tentativa em vários formatos (`yyyy-MM-dd HH:mm:ss`, ISO, `dd/MM/yyyy`...) e **descartada se for anterior a 2015 ou futura** (evita um cupom cair num mês errado da Gold);
    - valores: `DECIMAL` arredondado; categoria fora da lista vira `Outros`;
    - itens: `posexplode`, que gera o `numero_item`.
 5. **Status e qualidade:** cálculo de `status_extracao`, `mensagem_erro` e `flag_divergencia_valor`.
@@ -326,6 +327,9 @@ O prompt orienta o modelo a **nunca inventar** valores.
 
 ### Regras do prompt (resumo)
 - Vírgula decimal no cupom → número JSON com ponto.
+- **Datas em DD/MM/AA**: `13/12/26` é 13/12/2026, nunca 2013. Preferir a data completa do rodapé (autorização da NFC-e).
+- Linhas `DESCONTO -x% R$ -0,40` abaixo de um produto **não são itens**: o valor vai para `valor_desconto`.
+- Conferir a contagem com a linha "Qtde. total de itens" impressa no cupom.
 - Padrão de linha de item: `Nº CÓDIGO DESCRIÇÃO QTD UN x VL.UNIT VL.TOTAL`. Todos os itens, na ordem;
   itens cancelados ficam de fora.
 - `valor_total_item` é o valor impresso na linha; descontos vão somados em `valor_desconto`.
@@ -501,7 +505,9 @@ A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda nã
 - *Sem permissão para criar catálogos?* Rode com `--var catalog=workspace`.
 
 ### Passo 3: conecte o Google Drive
-1. **WhatsApp → Drive (celular):** abra a foto → **Compartilhar** → **Drive** → pasta `Cupons`. No
+1. **WhatsApp → Drive (celular):** abra a foto → **Compartilhar** → **Drive** → pasta `Cupons`.
+   ⚠️ **Qualidade importa:** o WhatsApp comprime fotos enviadas normalmente. Para cupons longos, envie a foto
+   como **Documento** ou em **HD**, ou salve direto da câmera para o Drive. No
    Android, o botão também pode aparecer como "Salvar no Drive".
 2. **Drive → PC:** instale o [Google Drive para Desktop](https://www.google.com/drive/download/). A pasta
    aparece como `G:\Meu Drive\Cupons`.
@@ -610,6 +616,7 @@ Modelos testados: `system.ai.llama-4-maverick` e `databricks-llama-4-maverick`. 
 | Catálogo não pode ser criado | Use `--var catalog=workspace` |
 | `Não foi possível listar dbfs:/Volumes/...` no script | Rode o job (ou o notebook 00) antes, para criar o Volume |
 | Muitos `ILEGIVEL` | Boa luz, cupom inteiro no quadro, sem dobras. Cupons térmicos desbotam: fotografe logo |
+| Cupom longo com itens errados e `flag_divergencia_valor = true` | O WhatsApp **comprime** a foto (ex.: 364×1600 px para 48 itens = letras com ~4 px). Envie como **Documento** (📎 → Documento) ou em **HD**, ou salve direto da câmera no Drive. Em cupons muito longos, tire 2 fotos (metade de cima e de baixo) |
 | `flag_divergencia_valor = true` | Confira `texto_ocr`/`resposta_ia`; a IA pode ter perdido um item |
 | Testes de qualidade falharam | A mensagem do job lista as regras; rode `tests/test_data_quality.sql` para o relatório |
 | Arquivo novo não foi ingerido | Verifique a extensão (jpg/jpeg/png/pdf) e se ele está dentro de `landing/cupons_raw` |
