@@ -1,0 +1,10 @@
+.databricks/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+# Nunca versione fotos de cupons (dados pessoais)
+*.jpg
+*.jpeg
+*.png
+*.pdf
