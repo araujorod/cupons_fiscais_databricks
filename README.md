@@ -168,7 +168,6 @@ aceita qualquer nome, inclusive `workspace` em contas que não podem criar catá
 cupons_fiscais_databricks/
 ├── README.md                            # Este documento
 ├── ROTEIRO.md                           # Próximos passos priorizados (retomada do projeto)
-├── ROTEIRO.md                           # Próximos passos priorizados (retomada do projeto)
 ├── databricks.yml                       # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
 ├── .gitignore                           # Bloqueia imagens/PDF (dados pessoais), *.json (chaves) e .databricks/
 ├── src/
