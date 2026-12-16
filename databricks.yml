@@ -21,8 +21,20 @@ variables:
   status_agendamento:
     description: UNPAUSED (ativo) ou PAUSED
     default: UNPAUSED
+  warehouse_id:
+    description: SQL Warehouse usado pelo dashboard AI/BI
+    lookup:
+      warehouse: Serverless Starter Warehouse
 
 resources:
+  dashboards:
+    financas_cupons:
+      display_name: "Finanças pessoais — cupons fiscais"
+      file_path: ./dashboards/financas_cupons.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: gold
+
   jobs:
     cupons_fiscais_pipeline:
       name: cupons_fiscais_pipeline

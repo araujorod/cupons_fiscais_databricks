@@ -125,7 +125,9 @@ Caminhos de Volume: `/Volumes/cupons_fiscais_databricks/landing/cupons_raw`.
 ```text
 cupons_fiscais_databricks/
 ├── README.md                           # Este documento
-├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, target dev
+├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
+├── dashboards/
+│   └── financas_cupons.lvdash.json     # Dashboard AI/BI (Visão geral, Inflação pessoal, Filtros)
 ├── .gitignore                          # Ignora .databricks/ e QUALQUER imagem/PDF (dados pessoais)
 ├── src/
 │   ├── 00_setup_unity_catalog.sql      # Catálogo, schemas, volumes e tabelas Bronze/Silver
@@ -486,15 +488,27 @@ aparecem só no relatório, porque cupons reais têm arredondamentos.
 | `qtd_compras`, `quantidade_total` | Volume comprado |
 | `preco_medio_anterior`, `variacao_percentual` | Comparação com a compra anterior no mesmo estabelecimento (`lag`) |
 
-### Sugestão de dashboard (Databricks AI/BI)
-| Visual | Fonte | Configuração |
+### Dashboard AI/BI (incluído no projeto)
+O dashboard **"Finanças pessoais — cupons fiscais"** está versionado em
+`dashboards/financas_cupons.lvdash.json` e é implantado e publicado pelo bundle (`resources.dashboards` no
+`databricks.yml`), usando o *Serverless Starter Warehouse* e o schema `cupons_fiscais_databricks.gold`.
+Para abrir: *Dashboards* no menu do Databricks, ou o link exibido por `databricks bundle summary --profile DEFAULT`.
+
+| Página | Conteúdo | Fonte |
 |---|---|---|
-| KPI "Gasto do mês" | `gastos_mensais` | `sum(total_gasto)` filtrado pelo mês atual |
-| Linha: gasto por mês | `gastos_mensais` | X = `mes_referencia`, Y = `sum(total_gasto)` |
-| Barras: top estabelecimentos | `gastos_mensais` | X = `estabelecimento`, Y = `sum(total_gasto)` |
-| Barras empilhadas 100%: categorias | `gastos_por_categoria` | X = `mes_referencia`, Y = `total_gasto`, cor = `categoria_ia` |
-| Tabela: inflação pessoal | `evolucao_preco_produtos` | `produto`, `estabelecimento`, `preco_medio`, `variacao_percentual` |
-| Linha: preço de um produto | `evolucao_preco_produtos` | Filtro = `produto`, X = `mes_referencia`, Y = `preco_medio`, cor = `estabelecimento` |
+| **Visão geral** | KPIs (total gasto, economia em descontos, cupons lidos, ticket médio) | `gastos_mensais` |
+| | Gasto por mês (empilhado por estabelecimento) e "Onde mais gastei" | `gastos_mensais` |
+| | Gasto por categoria e participação das categorias no mês (100%) | `vw_itens_validos` |
+| | Tabelas de detalhe: categoria × mês (% do mês) e estabelecimento × mês (com "cupons a conferir" em destaque) | `gastos_por_categoria`, `gastos_mensais` |
+| **Inflação pessoal** | Filtros de produto e categoria, linha de preço médio por mês e estabelecimento | `evolucao_preco_produtos` |
+| | Tabela de preços (mín./médio/máx., anterior e variação: vermelho = subiu, verde = caiu) | `evolucao_preco_produtos` |
+| **Filtros** (globais) | Período (mês de referência) e estabelecimento, aplicados a todas as páginas | todas |
+
+O filtro de estabelecimento não se aplica à tabela `gastos_por_categoria`, que não tem essa coluna. Os gráficos de
+categoria usam `vw_itens_validos`, que tem, e por isso respondem ao filtro.
+
+Para alterar o dashboard, edite pela UI e exporte o JSON (*⋮ → Export*) para `dashboards/`, ou edite o arquivo e
+rode `databricks bundle deploy --profile DEFAULT`. O deploy sobrescreve a versão da UI.
 
 Exemplos de consultas:
 ```sql
