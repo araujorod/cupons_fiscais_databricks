@@ -167,6 +167,8 @@ aceita qualquer nome, inclusive `workspace` em contas que não podem criar catá
 ```text
 cupons_fiscais_databricks/
 ├── README.md                            # Este documento
+├── ROTEIRO.md                           # Próximos passos priorizados (retomada do projeto)
+├── ROTEIRO.md                           # Próximos passos priorizados (retomada do projeto)
 ├── databricks.yml                       # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
 ├── .gitignore                           # Bloqueia imagens/PDF (dados pessoais), *.json (chaves) e .databricks/
 ├── src/
@@ -839,6 +841,8 @@ em hora ativo e o dashboard e o Genie publicados.
 ---
 
 ## 22. Roadmap
+
+O plano detalhado, com prioridade, esforço e critério de pronto, está em [ROTEIRO.md](ROTEIRO.md).
 
 - [x] Ingestão, extração com IA, Gold e testes de qualidade
 - [x] Execução 100% na nuvem pelo Google Drive
