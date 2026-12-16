@@ -514,8 +514,8 @@ A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda nã
    aparece como `G:\Meu Drive\Cupons`.
 3. **PC → Databricks:**
    ```powershell
-   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons"            # só envia
-   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons" -RodarJob  # envia e dispara o job
+   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons"          # envia, processa e move os lidos
+   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons" -SemJob  # só envia
    ```
 4. **(Opcional) Automatize** com o Agendador de Tarefas do Windows:
    ```powershell
@@ -526,8 +526,24 @@ A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda nã
    Register-ScheduledTask -TaskName "Cupons para Databricks" -Action $acao -Trigger $gatilho
    ```
 
-**Como o script funciona:** lista os arquivos que já estão no Volume (`databricks fs ls`), compara pelo
-nome e envia só os novos (`databricks fs cp`). Duplicatas de conteúdo são resolvidas pelo hash no pipeline.
+**Como o script funciona:**
+1. Lista os arquivos que já estão no Volume (`databricks fs ls`), compara pelo nome e envia só os novos
+   (`databricks fs cp`).
+2. Roda o job `cupons_fiscais_pipeline` e espera terminar.
+3. Consulta no Databricks o resultado de cada arquivo e **move os já lidos** para a pasta
+   `Cupons_Lidos` (criada ao lado de `Cupons`), renomeados com a **data/hora da leitura** e o **status**:
+
+   | Nome na pasta `Cupons_Lidos` | Significado |
+   |---|---|
+   | `2026-12-15_2157_OK_IMG_0515.jpg` | Lido com sucesso em 15/12/2026 às 21:57 |
+   | `2026-12-15_2157_ILEGIVEL_IMG_0516.jpg` | Não deu para ler: fotografe de novo e coloque a nova foto em `Cupons` |
+   | `2026-12-15_2157_DUPLICADO_copia.jpg` | Mesma foto (mesmo conteúdo) de um arquivo já enviado antes |
+
+   Assim, **a pasta `Cupons` fica só com o que ainda será lido**. Arquivos que ficaram para a próxima
+   execução (por exemplo, além do limite `max_cupons`) continuam nela. Se o job falhar, nada é movido.
+   Para usar outra pasta de destino, passe `-PastaLidos "G:\Meu Drive\<pasta>"`.
+
+Duplicatas de conteúdo são resolvidas pelo hash no pipeline.
 
 **Fotos de iPhone (HEIC):** o iPhone pode gravar HEIC mesmo com extensão `.jpg`, e as AI Functions não
 leem esse formato. O script detecta o HEIC pela assinatura do arquivo e o converte para JPEG antes do envio
@@ -562,7 +578,8 @@ SELECT * FROM `cupons-fiscais-databricks`.gold.gastos_mensais ORDER BY mes_refer
 
 | Tarefa | Como |
 |---|---|
-| Adicionar cupons | Compartilhe a foto no Drive; o sync + job agendado fazem o resto |
+| Adicionar cupons | Coloque a foto em `Cupons` e rode `sync_gdrive_to_volume.ps1` (ou deixe o Agendador do Windows rodar): ela vai para `Cupons_Lidos` renomeada |
+| Saber o que já foi lido | Pasta `Cupons_Lidos`: data/hora da leitura e status no início do nome |
 | Rodar agora | `databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT` |
 | Reprocessar falhas transitórias | `... bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT --params reprocessar_erros=true` |
 | Reprocessar um cupom específico | ``DELETE FROM `cupons-fiscais-databricks`.silver.cupons_cabecalho WHERE file_name = '...'`` e rode o job |
