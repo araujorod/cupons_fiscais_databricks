@@ -13,12 +13,12 @@
 
 # COMMAND ----------
 
-dbutils.widgets.text("catalog", "cupons-fiscais-databricks")
+dbutils.widgets.text("catalog", "cupons_fiscais_databricks")
 catalog = dbutils.widgets.get("catalog").strip()
 
 
 def fq(schema: str, objeto: str) -> str:
-    """Nome totalmente qualificado com crases (o catálogo pode conter hífen)."""
+    """Nome totalmente qualificado com crases (aceita qualquer nome de catálogo)."""
     return f"`{catalog}`.`{schema}`.`{objeto}`"
 
 

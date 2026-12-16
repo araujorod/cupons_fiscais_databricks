@@ -6,18 +6,18 @@
 -- MAGIC
 -- MAGIC | Objeto | Finalidade |
 -- MAGIC |---|---|
--- MAGIC | Catálogo `cupons-fiscais-databricks` | Isola todo o projeto (parâmetro `catalog`; use `workspace` se o seu workspace não permitir criar catálogos) |
+-- MAGIC | Catálogo `cupons_fiscais_databricks` | Isola todo o projeto (parâmetro `catalog`; use `workspace` se o seu workspace não permitir criar catálogos) |
 -- MAGIC | Schemas `landing`, `bronze`, `silver`, `gold` | Camadas da arquitetura Medallion |
 -- MAGIC | Volume `landing.cupons_raw` | Onde as fotos/PDFs dos cupons são depositados |
 -- MAGIC | Volume `bronze.checkpoints` | Checkpoint do Auto Loader (controle de arquivos já lidos) |
 -- MAGIC | Tabelas Bronze/Silver | Criadas com schema explícito para que o pipeline nunca dependa de inferência |
 -- MAGIC
--- MAGIC > **Atenção ao hífen:** o nome do catálogo contém `-`, por isso ele é sempre referenciado entre crases.
+-- MAGIC > O nome do catálogo é sempre montado entre crases, para aceitar qualquer valor no parâmetro `catalog`.
 -- MAGIC > Aqui usamos `IDENTIFIER()` com o parâmetro do widget, e depois `USE CATALOG` para trabalhar com nomes relativos.
 
 -- COMMAND ----------
 
-CREATE WIDGET TEXT catalog DEFAULT 'cupons-fiscais-databricks';
+CREATE WIDGET TEXT catalog DEFAULT 'cupons_fiscais_databricks';
 
 -- COMMAND ----------
 

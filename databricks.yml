@@ -8,7 +8,7 @@ bundle:
 variables:
   catalog:
     description: Catálogo do Unity Catalog (use "workspace" se não puder criar catálogos)
-    default: cupons-fiscais-databricks
+    default: cupons_fiscais_databricks
   modelo_ia:
     description: Endpoint de modelo usado pelo ai_query (precisa aceitar imagem para o fallback multimodal)
     default: system.ai.llama-4-maverick

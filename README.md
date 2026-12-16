@@ -67,7 +67,7 @@ flowchart LR
         C -->|sync_gdrive_to_volume.ps1<br/>databricks fs cp| D
     end
 
-    subgraph UC["Unity Catalog · cupons-fiscais-databricks"]
+    subgraph UC["Unity Catalog · cupons_fiscais_databricks"]
         D[(📁 Volume<br/>landing.cupons_raw)]
         D -->|Auto Loader<br/>binaryFile| E[(🥉 bronze.cupons_brutos)]
         E -->|ai_parse_document<br/>+ ai_query| F[(🥈 silver.cupons_cabecalho)]
@@ -107,25 +107,24 @@ todas rodam em **compute Serverless**: não há cluster para configurar.
 | Deploy | **Databricks Asset Bundles** (`databricks.yml`) | Infraestrutura como código, versionada no Git |
 | Integração com o Drive | Drive para Desktop + script PowerShell | O conector nativo de Google Drive (Lakeflow Connect) normalmente não existe no Free Edition |
 
-### Por que o catálogo tem hífen?
-O catálogo se chama `cupons-fiscais-databricks`, igual ao repositório. Em SQL, nomes com hífen precisam de
-**crases**:
+### Nome do catálogo
+O catálogo se chama `cupons_fiscais_databricks`, igual ao repositório. Por usar apenas letras e `_`, ele
+pode ser escrito em SQL sem crases:
 
 ```sql
-SELECT * FROM `cupons-fiscais-databricks`.gold.gastos_mensais;
+SELECT * FROM cupons_fiscais_databricks.gold.gastos_mensais;
 ```
 
-Nos notebooks isso já está resolvido:
-- **SQL:** `USE CATALOG IDENTIFIER('`' || :catalog || '`')` e, a partir daí, nomes relativos (`silver.cupons_itens`).
-- **PySpark:** a função `fq(schema, tabela)` monta `` `catalogo`.`schema`.`tabela` ``.
-- **Caminhos de Volume** não precisam de crases: `/Volumes/cupons-fiscais-databricks/landing/cupons_raw`.
+Os notebooks ainda assim montam os nomes com crases (`USE CATALOG IDENTIFIER('`' || :catalog || '`')` no SQL e
+a função `fq(schema, tabela)` no PySpark), o que permite usar qualquer nome no parâmetro `catalog`.
+Caminhos de Volume: `/Volumes/cupons_fiscais_databricks/landing/cupons_raw`.
 
 ---
 
 ## 4. Estrutura do repositório
 
 ```text
-cupons-fiscais-databricks/
+cupons_fiscais_databricks/
 ├── README.md                           # Este documento
 ├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, target dev
 ├── .gitignore                          # Ignora .databricks/ e QUALQUER imagem/PDF (dados pessoais)
@@ -462,15 +461,15 @@ Exemplos de consultas:
 ```sql
 -- Top 10 produtos que mais subiram
 SELECT produto, estabelecimento, mes_referencia, preco_medio_anterior, preco_medio, variacao_percentual
-FROM `cupons-fiscais-databricks`.gold.evolucao_preco_produtos
+FROM cupons_fiscais_databricks.gold.evolucao_preco_produtos
 WHERE variacao_percentual IS NOT NULL
 ORDER BY variacao_percentual DESC
 LIMIT 10;
 
 -- Onde o mesmo produto é mais barato (último mês)
 SELECT produto, estabelecimento, preco_medio
-FROM `cupons-fiscais-databricks`.gold.evolucao_preco_produtos
-WHERE mes_referencia = (SELECT max(mes_referencia) FROM `cupons-fiscais-databricks`.gold.evolucao_preco_produtos)
+FROM cupons_fiscais_databricks.gold.evolucao_preco_produtos
+WHERE mes_referencia = (SELECT max(mes_referencia) FROM cupons_fiscais_databricks.gold.evolucao_preco_produtos)
 ORDER BY produto, preco_medio;
 ```
 
@@ -492,8 +491,8 @@ O bundle usa o perfil `DEFAULT` (`targets.dev.workspace.profile` no `databricks.
 
 ### Passo 2: implante o bundle e crie a estrutura
 ```powershell
-git clone https://github.com/<usuario>/cupons-fiscais-databricks.git
-cd cupons-fiscais-databricks
+git clone https://github.com/<usuario>/cupons_fiscais_databricks.git
+cd cupons_fiscais_databricks
 databricks bundle validate -t dev --profile DEFAULT
 databricks bundle deploy   -t dev --profile DEFAULT
 databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT
@@ -550,7 +549,7 @@ leem esse formato. O script detecta o HEIC pela assinatura do arquivo e o conver
 (`scripts/converter_heic.py`). Pré-requisito, uma única vez: `pip install pillow pillow-heif`.
 
 **Alternativas:**
-- **Upload manual:** Catalog Explorer → `cupons-fiscais-databricks` → `landing` → `cupons_raw` →
+- **Upload manual:** Catalog Explorer → `cupons_fiscais_databricks` → `landing` → `cupons_raw` →
   *Upload to this volume*.
 - **Conector nativo** (Lakeflow Connect / Google Drive), se disponível no seu workspace: em *Data Ingestion*,
   aponte a pasta para o Volume `landing.cupons_raw`.
@@ -560,8 +559,8 @@ leem esse formato. O script detecta o HEIC pela assinatura do arquivo e o conver
 databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT
 ```
 ```sql
-SELECT status_extracao, count(*) FROM `cupons-fiscais-databricks`.silver.cupons_cabecalho GROUP BY 1;
-SELECT * FROM `cupons-fiscais-databricks`.gold.gastos_mensais ORDER BY mes_referencia DESC;
+SELECT status_extracao, count(*) FROM cupons_fiscais_databricks.silver.cupons_cabecalho GROUP BY 1;
+SELECT * FROM cupons_fiscais_databricks.gold.gastos_mensais ORDER BY mes_referencia DESC;
 ```
 
 ### Passo 5: agende e crie o dashboard
@@ -582,7 +581,7 @@ SELECT * FROM `cupons-fiscais-databricks`.gold.gastos_mensais ORDER BY mes_refer
 | Saber o que já foi lido | Pasta `Cupons_Lidos`: data/hora da leitura e status no início do nome |
 | Rodar agora | `databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT` |
 | Reprocessar falhas transitórias | `... bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT --params reprocessar_erros=true` |
-| Reprocessar um cupom específico | ``DELETE FROM `cupons-fiscais-databricks`.silver.cupons_cabecalho WHERE file_name = '...'`` e rode o job |
+| Reprocessar um cupom específico | `DELETE FROM cupons_fiscais_databricks.silver.cupons_cabecalho WHERE file_name = '...'` e rode o job |
 | Ver o que a IA leu | Colunas `texto_ocr` e `resposta_ia` de `silver.cupons_cabecalho` |
 | Conferir cupons suspeitos | `SELECT * FROM silver.cupons_cabecalho WHERE flag_divergencia_valor` |
 | Trocar o modelo | `--var modelo_ia=system.ai.<modelo>` no deploy, ou o parâmetro `modelo_ia` do job |
@@ -595,7 +594,7 @@ SELECT * FROM `cupons-fiscais-databricks`.gold.gastos_mensais ORDER BY mes_refer
 ### Variáveis do bundle (`databricks.yml`)
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `catalog` | `cupons-fiscais-databricks` | Catálogo de destino |
+| `catalog` | `cupons_fiscais_databricks` | Catálogo de destino |
 | `modelo_ia` | `system.ai.llama-4-maverick` | Endpoint do `ai_query` (precisa ser multimodal para o fallback) |
 
 ### Parâmetros do job (repassados aos widgets dos notebooks)

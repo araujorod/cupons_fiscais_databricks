@@ -25,7 +25,7 @@
 import json
 import re
 
-dbutils.widgets.text("catalog", "cupons-fiscais-databricks")
+dbutils.widgets.text("catalog", "cupons_fiscais_databricks")
 dbutils.widgets.text("modelo_ia", "system.ai.llama-4-maverick")
 dbutils.widgets.dropdown("reprocessar_erros", "false", ["false", "true"])
 dbutils.widgets.text("max_cupons", "200")
@@ -41,7 +41,7 @@ if not re.fullmatch(r"[\w.\-]+", modelo_ia):
 
 
 def fq(schema: str, objeto: str) -> str:
-    """Nome totalmente qualificado com crases (o catálogo pode conter hífen)."""
+    """Nome totalmente qualificado com crases (aceita qualquer nome de catálogo)."""
     return f"`{catalog}`.`{schema}`.`{objeto}`"
 
 

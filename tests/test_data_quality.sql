@@ -8,7 +8,7 @@
 
 -- COMMAND ----------
 
-CREATE WIDGET TEXT catalog DEFAULT 'cupons-fiscais-databricks';
+CREATE WIDGET TEXT catalog DEFAULT 'cupons_fiscais_databricks';
 
 -- COMMAND ----------
 

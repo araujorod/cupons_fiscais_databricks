@@ -28,7 +28,7 @@ param(
     [Parameter(Mandatory = $true)][string]$PastaLocal,
     # Pasta para onde vão os arquivos lidos. Padrão: "Cupons_Lidos" ao lado da pasta de entrada.
     [string]$PastaLidos,
-    [string]$Catalog = "cupons-fiscais-databricks",
+    [string]$Catalog = "cupons_fiscais_databricks",
     [string]$Profile = "DEFAULT",
     # SQL Warehouse usado para consultar o status. Padrão: o primeiro do workspace.
     [string]$WarehouseId,
