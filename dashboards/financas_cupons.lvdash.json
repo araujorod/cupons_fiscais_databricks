@@ -1,0 +1,1460 @@
+{
+  "datasets": [
+    {
+      "name": "ds_mensal",
+      "displayName": "Gastos mensais por estabelecimento",
+      "queryLines": [
+        "SELECT mes_referencia, ano, mes, estabelecimento, cnpj_emitente, total_gasto, total_descontos,\n",
+        "       qtd_cupons, ticket_medio, cupons_com_divergencia\n",
+        "FROM gastos_mensais"
+      ],
+      "columns": [
+        {
+          "displayName": "Total gasto",
+          "description": "Soma do valor pago nos cupons",
+          "expression": "SUM(`total_gasto`)"
+        },
+        {
+          "displayName": "Descontos",
+          "description": "Soma dos descontos dos cupons",
+          "expression": "SUM(`total_descontos`)"
+        },
+        {
+          "displayName": "Cupons",
+          "description": "Quantidade de cupons",
+          "expression": "SUM(`qtd_cupons`)"
+        },
+        {
+          "displayName": "Ticket medio",
+          "description": "Gasto médio por cupom",
+          "expression": "SUM(`total_gasto`) / SUM(`qtd_cupons`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_itens",
+      "displayName": "Itens dos cupons",
+      "queryLines": [
+        "SELECT mes_referencia, data_emissao, estabelecimento, categoria_ia, produto, unidade,\n",
+        "       quantidade, valor_unitario, valor_total_item\n",
+        "FROM vw_itens_validos"
+      ]
+    },
+    {
+      "name": "ds_categoria",
+      "displayName": "Participação por categoria",
+      "queryLines": [
+        "SELECT mes_referencia, categoria_ia, total_gasto, qtd_itens, qtd_cupons,\n",
+        "       percentual_participacao / 100 AS participacao\n",
+        "FROM gastos_por_categoria"
+      ]
+    },
+    {
+      "name": "ds_precos",
+      "displayName": "Evolução de preços",
+      "queryLines": [
+        "SELECT produto, unidade, categoria_ia, estabelecimento, mes_referencia,\n",
+        "       preco_minimo, preco_medio, preco_maximo, qtd_compras, preco_medio_anterior,\n",
+        "       variacao_percentual / 100 AS variacao\n",
+        "FROM evolucao_preco_produtos"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "visao_geral",
+      "displayName": "Visão geral",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "titulo",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# 🧾 Finanças pessoais — cupons fiscais\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "subtitulo",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Gastos extraídos automaticamente das fotos dos cupons (NFC-e/SAT) com IA do Databricks. Atualizado de hora em hora a partir da pasta **Cupons** do Google Drive. Use a página **Filtros** para escolher o período e os estabelecimentos.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "measure(Total gasto)",
+                      "expression": "MEASURE(`Total gasto`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Total gasto)",
+                  "displayName": "Total gasto",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Total gasto",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_descontos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "measure(Descontos)",
+                      "expression": "MEASURE(`Descontos`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Descontos)",
+                  "displayName": "Economia em descontos",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Economia em descontos",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_cupons",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "measure(Cupons)",
+                      "expression": "MEASURE(`Cupons`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Cupons)",
+                  "displayName": "Cupons lidos"
+                }
+              },
+              "frame": {
+                "title": "Cupons lidos",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_ticket",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "measure(Ticket medio)",
+                      "expression": "MEASURE(`Ticket medio`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Ticket medio)",
+                  "displayName": "Ticket médio",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Ticket médio",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "gasto_mensal",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "monthly(mes_referencia)",
+                      "expression": "DATE_TRUNC(\"MONTH\", `mes_referencia`)"
+                    },
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    },
+                    {
+                      "name": "sum(total_gasto)",
+                      "expression": "SUM(`total_gasto`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "monthly(mes_referencia)",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Mês"
+                },
+                "y": {
+                  "fieldName": "sum(total_gasto)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Total gasto",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "estabelecimento",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Estabelecimento"
+                }
+              },
+              "frame": {
+                "title": "Gasto por mês",
+                "showTitle": true,
+                "description": "Valor pago (após descontos), empilhado por estabelecimento.",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "gasto_categoria",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_itens",
+                  "fields": [
+                    {
+                      "name": "categoria_ia",
+                      "expression": "`categoria_ia`"
+                    },
+                    {
+                      "name": "sum(valor_total_item)",
+                      "expression": "SUM(`valor_total_item`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(valor_total_item)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Gasto",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "categoria_ia",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Categoria"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "title": "Gasto por categoria",
+                "showTitle": true,
+                "description": "Soma dos itens (antes dos descontos), classificados pela IA.",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "participacao_mes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_itens",
+                  "fields": [
+                    {
+                      "name": "monthly(mes_referencia)",
+                      "expression": "DATE_TRUNC(\"MONTH\", `mes_referencia`)"
+                    },
+                    {
+                      "name": "categoria_ia",
+                      "expression": "`categoria_ia`"
+                    },
+                    {
+                      "name": "sum(valor_total_item)",
+                      "expression": "SUM(`valor_total_item`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "monthly(mes_referencia)",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Mês"
+                },
+                "y": {
+                  "fieldName": "sum(valor_total_item)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Participação"
+                },
+                "color": {
+                  "fieldName": "categoria_ia",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Categoria"
+                }
+              },
+              "frame": {
+                "title": "Participação das categorias no mês (%)",
+                "showTitle": true,
+                "description": "Como o orçamento se divide entre as categorias, mês a mês.",
+                "showDescription": true
+              },
+              "mark": {
+                "layout": "stack-100"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "gasto_estabelecimento",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    },
+                    {
+                      "name": "sum(total_gasto)",
+                      "expression": "SUM(`total_gasto`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(total_gasto)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Total gasto",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "estabelecimento",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  },
+                  "displayName": "Estabelecimento"
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "title": "Onde mais gastei",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 11,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "secao_detalhe",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Detalhe mensal\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "tabela_categoria",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_categoria",
+                  "fields": [
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    },
+                    {
+                      "name": "categoria_ia",
+                      "expression": "`categoria_ia`"
+                    },
+                    {
+                      "name": "total_gasto",
+                      "expression": "`total_gasto`"
+                    },
+                    {
+                      "name": "participacao",
+                      "expression": "`participacao`"
+                    },
+                    {
+                      "name": "qtd_itens",
+                      "expression": "`qtd_itens`"
+                    },
+                    {
+                      "name": "qtd_cupons",
+                      "expression": "`qtd_cupons`"
+                    }
+                  ],
+                  "disaggregated": true,
+                  "orders": [
+                    {
+                      "direction": "DESC",
+                      "expression": "`mes_referencia`"
+                    },
+                    {
+                      "direction": "DESC",
+                      "expression": "`total_gasto`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "mes_referencia",
+                    "displayName": "Mês"
+                  },
+                  {
+                    "fieldName": "categoria_ia",
+                    "displayName": "Categoria"
+                  },
+                  {
+                    "fieldName": "total_gasto",
+                    "displayName": "Gasto",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "participacao",
+                    "displayName": "% do mês",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qtd_itens",
+                    "displayName": "Itens"
+                  },
+                  {
+                    "fieldName": "qtd_cupons",
+                    "displayName": "Cupons"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Gasto por categoria (gold.gastos_por_categoria)",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 18,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tabela_mensal",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    },
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    },
+                    {
+                      "name": "total_gasto",
+                      "expression": "`total_gasto`"
+                    },
+                    {
+                      "name": "total_descontos",
+                      "expression": "`total_descontos`"
+                    },
+                    {
+                      "name": "qtd_cupons",
+                      "expression": "`qtd_cupons`"
+                    },
+                    {
+                      "name": "ticket_medio",
+                      "expression": "`ticket_medio`"
+                    },
+                    {
+                      "name": "cupons_com_divergencia",
+                      "expression": "`cupons_com_divergencia`"
+                    }
+                  ],
+                  "disaggregated": true,
+                  "orders": [
+                    {
+                      "direction": "DESC",
+                      "expression": "`mes_referencia`"
+                    },
+                    {
+                      "direction": "DESC",
+                      "expression": "`total_gasto`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "mes_referencia",
+                    "displayName": "Mês"
+                  },
+                  {
+                    "fieldName": "estabelecimento",
+                    "displayName": "Estabelecimento"
+                  },
+                  {
+                    "fieldName": "total_gasto",
+                    "displayName": "Gasto",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "total_descontos",
+                    "displayName": "Descontos",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "qtd_cupons",
+                    "displayName": "Cupons"
+                  },
+                  {
+                    "fieldName": "ticket_medio",
+                    "displayName": "Ticket médio",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "cupons_com_divergencia",
+                    "displayName": "Cupons a conferir",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0"
+                            },
+                            "operator": ">"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FF7E5C"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Gasto por estabelecimento (gold.gastos_mensais)",
+                "showTitle": true,
+                "description": "'Cupons a conferir' = soma dos itens não bate com o total pago (flag_divergencia_valor).",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 18,
+            "width": 6,
+            "height": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "precos",
+      "displayName": "Inflação pessoal",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "titulo_precos",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# 📈 Inflação pessoal — evolução de preços\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "subtitulo_precos",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Preço unitário de cada produto (nome padronizado pela IA) por estabelecimento e mês. A variação compara com a compra anterior no mesmo estabelecimento: **vermelho** = subiu, **verde** = caiu. Escolha produtos no filtro para ver a evolução no gráfico.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_produto",
+            "queries": [
+              {
+                "name": "q_produto",
+                "query": {
+                  "datasetName": "ds_precos",
+                  "fields": [
+                    {
+                      "name": "produto",
+                      "expression": "`produto`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "produto",
+                    "displayName": "Produto",
+                    "queryName": "q_produto"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Produto",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_categoria_preco",
+            "queries": [
+              {
+                "name": "q_cat_preco",
+                "query": {
+                  "datasetName": "ds_precos",
+                  "fields": [
+                    {
+                      "name": "categoria_ia",
+                      "expression": "`categoria_ia`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "categoria_ia",
+                    "displayName": "Categoria",
+                    "queryName": "q_cat_preco"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Categoria",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "linha_preco",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_precos",
+                  "fields": [
+                    {
+                      "name": "monthly(mes_referencia)",
+                      "expression": "DATE_TRUNC(\"MONTH\", `mes_referencia`)"
+                    },
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    },
+                    {
+                      "name": "avg(preco_medio)",
+                      "expression": "AVG(`preco_medio`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "monthly(mes_referencia)",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Mês"
+                },
+                "y": {
+                  "fieldName": "avg(preco_medio)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Preço médio",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "estabelecimento",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Estabelecimento"
+                }
+              },
+              "frame": {
+                "title": "Preço médio por mês e estabelecimento",
+                "showTitle": true,
+                "description": "Selecione um ou mais produtos no filtro acima para comparar.",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tabela_precos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_precos",
+                  "fields": [
+                    {
+                      "name": "produto",
+                      "expression": "`produto`"
+                    },
+                    {
+                      "name": "categoria_ia",
+                      "expression": "`categoria_ia`"
+                    },
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    },
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    },
+                    {
+                      "name": "unidade",
+                      "expression": "`unidade`"
+                    },
+                    {
+                      "name": "preco_minimo",
+                      "expression": "`preco_minimo`"
+                    },
+                    {
+                      "name": "preco_medio",
+                      "expression": "`preco_medio`"
+                    },
+                    {
+                      "name": "preco_maximo",
+                      "expression": "`preco_maximo`"
+                    },
+                    {
+                      "name": "preco_medio_anterior",
+                      "expression": "`preco_medio_anterior`"
+                    },
+                    {
+                      "name": "variacao",
+                      "expression": "`variacao`"
+                    },
+                    {
+                      "name": "qtd_compras",
+                      "expression": "`qtd_compras`"
+                    }
+                  ],
+                  "disaggregated": true,
+                  "orders": [
+                    {
+                      "direction": "ASC",
+                      "expression": "`produto`"
+                    },
+                    {
+                      "direction": "DESC",
+                      "expression": "`mes_referencia`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "produto",
+                    "displayName": "Produto"
+                  },
+                  {
+                    "fieldName": "categoria_ia",
+                    "displayName": "Categoria"
+                  },
+                  {
+                    "fieldName": "estabelecimento",
+                    "displayName": "Estabelecimento"
+                  },
+                  {
+                    "fieldName": "mes_referencia",
+                    "displayName": "Mês"
+                  },
+                  {
+                    "fieldName": "unidade",
+                    "displayName": "Un."
+                  },
+                  {
+                    "fieldName": "preco_minimo",
+                    "displayName": "Mín.",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "preco_medio",
+                    "displayName": "Médio",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "preco_maximo",
+                    "displayName": "Máx.",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "preco_medio_anterior",
+                    "displayName": "Anterior",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "BRL",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "variacao",
+                    "displayName": "Variação",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    },
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0"
+                            },
+                            "operator": ">"
+                          },
+                          "backgroundColor": {
+                            "hex": "#FF7E5C"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "0"
+                            },
+                            "operator": "<"
+                          },
+                          "backgroundColor": {
+                            "hex": "#009E73"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "qtd_compras",
+                    "displayName": "Compras"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Preços por produto (gold.evolucao_preco_produtos)",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 9
+          }
+        }
+      ]
+    },
+    {
+      "name": "filtros",
+      "displayName": "Filtros",
+      "pageType": "PAGE_TYPE_GLOBAL_FILTERS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "filtro_periodo",
+            "queries": [
+              {
+                "name": "q_mes_ds_mensal",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_mes_ds_itens",
+                "query": {
+                  "datasetName": "ds_itens",
+                  "fields": [
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_mes_ds_categoria",
+                "query": {
+                  "datasetName": "ds_categoria",
+                  "fields": [
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_mes_ds_precos",
+                "query": {
+                  "datasetName": "ds_precos",
+                  "fields": [
+                    {
+                      "name": "mes_referencia",
+                      "expression": "`mes_referencia`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "mes_referencia",
+                    "queryName": "q_mes_ds_mensal"
+                  },
+                  {
+                    "fieldName": "mes_referencia",
+                    "queryName": "q_mes_ds_itens"
+                  },
+                  {
+                    "fieldName": "mes_referencia",
+                    "queryName": "q_mes_ds_categoria"
+                  },
+                  {
+                    "fieldName": "mes_referencia",
+                    "queryName": "q_mes_ds_precos"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Período (mês de referência)",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_estabelecimento",
+            "queries": [
+              {
+                "name": "q_est_ds_mensal",
+                "query": {
+                  "datasetName": "ds_mensal",
+                  "fields": [
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_est_ds_itens",
+                "query": {
+                  "datasetName": "ds_itens",
+                  "fields": [
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_est_ds_precos",
+                "query": {
+                  "datasetName": "ds_precos",
+                  "fields": [
+                    {
+                      "name": "estabelecimento",
+                      "expression": "`estabelecimento`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "estabelecimento",
+                    "displayName": "Estabelecimento",
+                    "queryName": "q_est_ds_mensal"
+                  },
+                  {
+                    "fieldName": "estabelecimento",
+                    "displayName": "Estabelecimento",
+                    "queryName": "q_est_ds_itens"
+                  },
+                  {
+                    "fieldName": "estabelecimento",
+                    "displayName": "Estabelecimento",
+                    "queryName": "q_est_ds_precos"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Estabelecimento",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F7F9FB",
+        "dark": "#1F272D"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "widgetBorderColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "fontColor": {
+        "light": "#11171C",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#0072B2",
+        "#E69F00",
+        "#009E73",
+        "#CC79A7",
+        "#56B4E9",
+        "#D55E00",
+        "#F0E442",
+        "#999999"
+      ],
+      "widgetHeaderAlignment": "LEFT",
+      "widgetCornerRadius": 10
+    },
+    "genieSpace": {
+      "isEnabled": true,
+      "overrideId": "01f1f8fad4411a379ee00dca01f4f12e",
+      "enablementMode": "ENABLED"
+    }
+  }
+}

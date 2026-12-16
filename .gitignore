@@ -12,3 +12,5 @@ __pycache__/
 # Chaves e credenciais (NUNCA versionar)
 *.json
 !**/package.json
+!genie/*.genie.json
+!dashboards/*.lvdash.json

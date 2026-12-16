@@ -126,6 +126,9 @@ Caminhos de Volume: `/Volumes/cupons_fiscais_databricks/landing/cupons_raw`.
 cupons_fiscais_databricks/
 ├── README.md                           # Este documento
 ├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
+├── genie/
+│   ├── gerar_genie_space.py            # Gera a configuração do espaço Genie
+│   └── financas_cupons.genie.json      # serialized_space (fontes, sinônimos, exemplos, instruções)
 ├── dashboards/
 │   └── financas_cupons.lvdash.json     # Dashboard AI/BI (Visão geral, Inflação pessoal, Filtros)
 ├── .gitignore                          # Ignora .databricks/ e QUALQUER imagem/PDF (dados pessoais)
@@ -509,6 +512,23 @@ categoria usam `vw_itens_validos`, que tem, e por isso respondem ao filtro.
 
 Para alterar o dashboard, edite pela UI e exporte o JSON (*⋮ → Export*) para `dashboards/`, ou edite o arquivo e
 rode `databricks bundle deploy --profile DEFAULT`. O deploy sobrescreve a versão da UI.
+
+### Genie (perguntas em linguagem natural)
+O espaço Genie **"Finanças pessoais — cupons fiscais"** (id `01f1f8fad4411a379ee00dca01f4f12e`) responde perguntas em português sobre as
+tabelas Gold, por exemplo "Quanto gastei este mês?", "Em qual mercado eu mais gastei?", "Quais produtos ficaram
+mais caros?" ou "Quais itens comprei na última compra?". Para abrir: menu *Genie* do Databricks, ou o botão
+**Ask Genie** no dashboard.
+
+- Fontes: `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos`, `vw_cupons_validos` e `vw_itens_validos`.
+  Os cupons e os itens são ligados por `cupom_id`.
+- A configuração fica versionada em `genie/financas_cupons.genie.json` e é gerada por `genie/gerar_genie_space.py`,
+  que define descrições e sinônimos das colunas, colunas técnicas ocultas, SQLs de exemplo e instruções. Depois de
+  editar, aplique com:
+  ```bash
+  python genie/gerar_genie_space.py
+  python -c "import json;print(json.dumps({'serialized_space':open('genie/financas_cupons.genie.json',encoding='utf-8').read()}))" > /tmp/genie.json
+  databricks genie update-space 01f1f8fad4411a379ee00dca01f4f12e --json @/tmp/genie.json --profile DEFAULT
+  ```
 
 Exemplos de consultas:
 ```sql

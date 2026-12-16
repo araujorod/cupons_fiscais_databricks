@@ -1,0 +1,541 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "0a19c97a9cc279383d6a9e4b14f66fff",
+        "question": [
+          "Quais itens comprei na última compra?"
+        ]
+      },
+      {
+        "id": "0fb920278aae355b70109dbd7692a946",
+        "question": [
+          "Qual categoria pesa mais no meu orçamento?"
+        ]
+      },
+      {
+        "id": "3d072fb919958fcd8f3c7b6538973ce0",
+        "question": [
+          "Em qual mercado eu mais gastei?"
+        ]
+      },
+      {
+        "id": "63c9fb5f6e8a868690d6f581743e1363",
+        "question": [
+          "Quais produtos ficaram mais caros?"
+        ]
+      },
+      {
+        "id": "702efed03f44eb1756e4cc9c8bc33ce9",
+        "question": [
+          "Quanto economizei com descontos?"
+        ]
+      },
+      {
+        "id": "b5eeec1e4f5f73aca01320b5fce0d33d",
+        "question": [
+          "Quanto gastei este mês?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "cupons_fiscais_databricks.gold.evolucao_preco_produtos",
+        "column_configs": [
+          {
+            "column_name": "categoria_ia",
+            "description": [
+              "Categoria do item classificada pela IA (ex.: Hortifruti, Açougue, Bebidas, Limpeza)."
+            ],
+            "synonyms": [
+              "categoria",
+              "tipo de gasto"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "estabelecimento",
+            "description": [
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+            ],
+            "synonyms": [
+              "loja",
+              "mercado",
+              "supermercado",
+              "local"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "mes_referencia",
+            "description": [
+              "Primeiro dia do mês da compra (data de emissão do cupom)."
+            ],
+            "synonyms": [
+              "mês",
+              "competência"
+            ]
+          },
+          {
+            "column_name": "preco_medio",
+            "description": [
+              "Preço unitário médio pago no mês, neste estabelecimento."
+            ],
+            "synonyms": [
+              "preço",
+              "valor unitário"
+            ]
+          },
+          {
+            "column_name": "preco_medio_anterior",
+            "description": [
+              "Preço médio da compra anterior (mês anterior com compra) no mesmo estabelecimento."
+            ]
+          },
+          {
+            "column_name": "produto",
+            "description": [
+              "Nome padronizado do produto (MAIÚSCULAS, sem acento: TIPO VARIANTE TAMANHO MARCA)."
+            ],
+            "synonyms": [
+              "item",
+              "mercadoria"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "qtd_compras",
+            "description": [
+              "Número de vezes que o produto apareceu em cupons no mês."
+            ]
+          },
+          {
+            "column_name": "variacao_percentual",
+            "description": [
+              "Variação % do preço médio contra a compra anterior (já em %, ex.: 5.2 = 5,2%)."
+            ],
+            "synonyms": [
+              "inflação",
+              "aumento",
+              "reajuste"
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "cupons_fiscais_databricks.gold.gastos_mensais",
+        "column_configs": [
+          {
+            "column_name": "cupons_com_divergencia",
+            "description": [
+              "Cupons em que a soma dos itens não bate com o total (conferir)."
+            ]
+          },
+          {
+            "column_name": "estabelecimento",
+            "description": [
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+            ],
+            "synonyms": [
+              "loja",
+              "mercado",
+              "supermercado",
+              "local"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "mes_referencia",
+            "description": [
+              "Primeiro dia do mês da compra (data de emissão do cupom)."
+            ],
+            "synonyms": [
+              "mês",
+              "competência"
+            ]
+          },
+          {
+            "column_name": "qtd_cupons",
+            "description": [
+              "Quantidade de cupons (compras)."
+            ],
+            "synonyms": [
+              "compras",
+              "idas ao mercado"
+            ]
+          },
+          {
+            "column_name": "ticket_medio",
+            "description": [
+              "Gasto médio por cupom."
+            ],
+            "synonyms": [
+              "valor médio por compra"
+            ]
+          },
+          {
+            "column_name": "total_descontos",
+            "description": [
+              "Soma dos descontos obtidos."
+            ],
+            "synonyms": [
+              "economia",
+              "desconto"
+            ]
+          },
+          {
+            "column_name": "total_gasto",
+            "description": [
+              "Total efetivamente pago (após descontos) no mês e estabelecimento."
+            ],
+            "synonyms": [
+              "gasto",
+              "despesa",
+              "valor pago"
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "cupons_fiscais_databricks.gold.gastos_por_categoria",
+        "column_configs": [
+          {
+            "column_name": "categoria_ia",
+            "description": [
+              "Categoria do item classificada pela IA (ex.: Hortifruti, Açougue, Bebidas, Limpeza)."
+            ],
+            "synonyms": [
+              "categoria",
+              "tipo de gasto"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "mes_referencia",
+            "description": [
+              "Primeiro dia do mês da compra (data de emissão do cupom)."
+            ],
+            "synonyms": [
+              "mês",
+              "competência"
+            ]
+          },
+          {
+            "column_name": "percentual_participacao",
+            "description": [
+              "Participação % da categoria no gasto do mês (já em %, ex.: 47.9 = 47,9%)."
+            ],
+            "synonyms": [
+              "participação",
+              "fatia"
+            ]
+          },
+          {
+            "column_name": "total_gasto",
+            "description": [
+              "Soma dos itens da categoria no mês (antes dos descontos do cupom)."
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "cupons_fiscais_databricks.gold.vw_cupons_validos",
+        "column_configs": [
+          {
+            "column_name": "cupom_id",
+            "description": [
+              "Identificador único do cupom (chave de acesso ou hash da foto)."
+            ]
+          },
+          {
+            "column_name": "data_emissao",
+            "description": [
+              "Data e hora da compra impressa no cupom."
+            ],
+            "synonyms": [
+              "data da compra",
+              "quando"
+            ]
+          },
+          {
+            "column_name": "estabelecimento",
+            "description": [
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+            ],
+            "synonyms": [
+              "loja",
+              "mercado",
+              "supermercado",
+              "local"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "file_name",
+            "exclude": true
+          },
+          {
+            "column_name": "file_path",
+            "exclude": true
+          },
+          {
+            "column_name": "forma_pagamento",
+            "description": [
+              "Forma de pagamento informada no cupom."
+            ],
+            "synonyms": [
+              "pagamento",
+              "cartão",
+              "pix"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "mensagem_erro",
+            "exclude": true
+          },
+          {
+            "column_name": "mes_referencia",
+            "description": [
+              "Primeiro dia do mês da compra (data de emissão do cupom)."
+            ],
+            "synonyms": [
+              "mês",
+              "competência"
+            ]
+          },
+          {
+            "column_name": "metodo_extracao",
+            "exclude": true
+          },
+          {
+            "column_name": "modelo_ia",
+            "exclude": true
+          },
+          {
+            "column_name": "nome_estabelecimento",
+            "exclude": true
+          },
+          {
+            "column_name": "processado_em",
+            "exclude": true
+          },
+          {
+            "column_name": "resposta_ia",
+            "exclude": true
+          },
+          {
+            "column_name": "soma_itens",
+            "exclude": true
+          },
+          {
+            "column_name": "status_extracao",
+            "exclude": true
+          },
+          {
+            "column_name": "texto_ocr",
+            "exclude": true
+          },
+          {
+            "column_name": "valor_desconto",
+            "description": [
+              "Desconto total do cupom."
+            ]
+          },
+          {
+            "column_name": "valor_total",
+            "description": [
+              "Valor pago no cupom (após descontos)."
+            ],
+            "synonyms": [
+              "total",
+              "valor da compra"
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "cupons_fiscais_databricks.gold.vw_itens_validos",
+        "column_configs": [
+          {
+            "column_name": "categoria_ia",
+            "description": [
+              "Categoria do item classificada pela IA (ex.: Hortifruti, Açougue, Bebidas, Limpeza)."
+            ],
+            "synonyms": [
+              "categoria",
+              "tipo de gasto"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "codigo_produto",
+            "exclude": true
+          },
+          {
+            "column_name": "data_emissao",
+            "description": [
+              "Data e hora da compra."
+            ],
+            "synonyms": [
+              "data da compra"
+            ]
+          },
+          {
+            "column_name": "descricao_normalizada",
+            "exclude": true
+          },
+          {
+            "column_name": "estabelecimento",
+            "description": [
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+            ],
+            "synonyms": [
+              "loja",
+              "mercado",
+              "supermercado",
+              "local"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "mes_referencia",
+            "description": [
+              "Primeiro dia do mês da compra (data de emissão do cupom)."
+            ],
+            "synonyms": [
+              "mês",
+              "competência"
+            ]
+          },
+          {
+            "column_name": "processado_em",
+            "exclude": true
+          },
+          {
+            "column_name": "produto",
+            "description": [
+              "Nome padronizado do produto (MAIÚSCULAS, sem acento: TIPO VARIANTE TAMANHO MARCA)."
+            ],
+            "synonyms": [
+              "item",
+              "mercadoria"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "quantidade",
+            "description": [
+              "Quantidade comprada (unidades ou kg, conforme a coluna unidade)."
+            ]
+          },
+          {
+            "column_name": "valor_total_item",
+            "description": [
+              "Valor do item na linha do cupom (quantidade x preço unitário)."
+            ],
+            "synonyms": [
+              "valor do item"
+            ]
+          },
+          {
+            "column_name": "valor_unitario",
+            "description": [
+              "Preço unitário pago."
+            ],
+            "synonyms": [
+              "preço"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "e1403d6e7f5e9a4b9090db9056e5b08a",
+        "content": [
+          "## PURPOSE\n- Finanças pessoais a partir de cupons fiscais de supermercado (NFC-e/SAT) lidos por IA. Usuário: o dono dos cupons, sem conhecimento técnico.\n\n## DISAMBIGUATION\n- \"Gasto\", \"quanto gastei\" = valor pago após descontos: gastos_mensais.total_gasto ou vw_cupons_validos.valor_total.\n- Gasto por categoria vem dos itens (antes dos descontos do cupom), por isso soma um pouco mais que o valor pago; avise quando comparar os dois.\n- \"Este mês\"/\"último mês\" = maior mes_referencia com dados, não necessariamente o mês corrente.\n- Para procurar um produto pelo nome, use ILIKE no produto padronizado (maiúsculas, sem acento).\n\n## DATA QUALITY NOTES\n- variacao_percentual e percentual_participacao já estão em % (0-100), não divida por 100.\n- variacao_percentual é nula quando é a primeira compra do produto naquele estabelecimento.\n\n## Instructions you must follow when providing summaries\n- Responda em português do Brasil e mostre valores em R$ com 2 casas decimais.\n- Diga o período (meses) considerado na resposta."
+        ]
+      }
+    ],
+    "example_question_sqls": [
+      {
+        "id": "04edea19188aa94eb28f96dea9fdb12d",
+        "question": [
+          "Quais produtos ficaram mais caros?"
+        ],
+        "sql": [
+          "SELECT produto, estabelecimento, mes_referencia, preco_medio_anterior, preco_medio, variacao_percentual FROM cupons_fiscais_databricks.gold.evolucao_preco_produtos WHERE variacao_percentual > 0 ORDER BY variacao_percentual DESC LIMIT 20"
+        ]
+      },
+      {
+        "id": "73a0be47ddb2386c36905a5fa2223e8f",
+        "question": [
+          "Quanto gastei por mês?"
+        ],
+        "sql": [
+          "SELECT mes_referencia, SUM(total_gasto) AS total_gasto, SUM(qtd_cupons) AS cupons FROM cupons_fiscais_databricks.gold.gastos_mensais GROUP BY mes_referencia ORDER BY mes_referencia"
+        ]
+      },
+      {
+        "id": "c23bd444f45e3e02a63e488085ffceac",
+        "question": [
+          "Qual a participação de cada categoria no último mês?"
+        ],
+        "sql": [
+          "SELECT categoria_ia, total_gasto, percentual_participacao FROM cupons_fiscais_databricks.gold.gastos_por_categoria WHERE mes_referencia = (SELECT MAX(gastos_por_categoria.mes_referencia) FROM cupons_fiscais_databricks.gold.gastos_por_categoria) ORDER BY total_gasto DESC"
+        ]
+      },
+      {
+        "id": "d68aa26eac22270832082f25576d063e",
+        "question": [
+          "Quais foram minhas maiores compras?"
+        ],
+        "sql": [
+          "SELECT c.data_emissao, c.estabelecimento, c.valor_total, c.valor_desconto, c.forma_pagamento, c.qtd_itens FROM cupons_fiscais_databricks.gold.vw_cupons_validos c ORDER BY c.valor_total DESC LIMIT 10"
+        ]
+      },
+      {
+        "id": "f7f01a4ff630fac7ca468ce251dd8cbd",
+        "question": [
+          "Quanto paguei por iogurte em cada compra?"
+        ],
+        "sql": [
+          "SELECT i.data_emissao, i.estabelecimento, i.produto, i.quantidade, i.valor_unitario, i.valor_total_item FROM cupons_fiscais_databricks.gold.vw_itens_validos i WHERE i.produto ILIKE '%IOGURTE%' ORDER BY i.data_emissao DESC"
+        ]
+      }
+    ],
+    "join_specs": [
+      {
+        "id": "f39ea8e046e069d0349d144e26de8382",
+        "left": {
+          "identifier": "cupons_fiscais_databricks.gold.vw_cupons_validos",
+          "alias": "vw_cupons_validos"
+        },
+        "right": {
+          "identifier": "cupons_fiscais_databricks.gold.vw_itens_validos",
+          "alias": "vw_itens_validos"
+        },
+        "sql": [
+          "`vw_cupons_validos`.`cupom_id` = `vw_itens_validos`.`cupom_id`",
+          "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_MANY--"
+        ]
+      }
+    ]
+  }
+}
