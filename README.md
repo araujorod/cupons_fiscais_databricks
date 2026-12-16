@@ -130,7 +130,8 @@ cupons-fiscais-databricks/
 ├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, target dev
 ├── .gitignore                          # Ignora .databricks/ e QUALQUER imagem/PDF (dados pessoais)
 ├── scripts/
-│   └── sync_gdrive_to_volume.ps1       # Pasta local do Google Drive → Volume (somente arquivos novos)
+│   ├── sync_gdrive_to_volume.ps1       # Pasta local do Google Drive → Volume (somente arquivos novos)
+│   └── converter_heic.py               # Converte fotos HEIC do iPhone para JPEG antes do envio
 ├── src/
 │   ├── 00_setup_unity_catalog.sql      # Catálogo, schemas, volumes e tabelas Bronze/Silver
 │   ├── 01_ingestao_gdrive_bronze.py    # Auto Loader binaryFile → bronze.cupons_brutos (MERGE por hash)
@@ -528,6 +529,10 @@ A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda nã
 **Como o script funciona:** lista os arquivos que já estão no Volume (`databricks fs ls`), compara pelo
 nome e envia só os novos (`databricks fs cp`). Duplicatas de conteúdo são resolvidas pelo hash no pipeline.
 
+**Fotos de iPhone (HEIC):** o iPhone pode gravar HEIC mesmo com extensão `.jpg`, e as AI Functions não
+leem esse formato. O script detecta o HEIC pela assinatura do arquivo e o converte para JPEG antes do envio
+(`scripts/converter_heic.py`). Pré-requisito, uma única vez: `pip install pillow pillow-heif`.
+
 **Alternativas:**
 - **Upload manual:** Catalog Explorer → `cupons-fiscais-databricks` → `landing` → `cupons_raw` →
   *Upload to this volume*.
@@ -619,6 +624,7 @@ Modelos testados: `system.ai.llama-4-maverick` e `databricks-llama-4-maverick`. 
 | Cupom longo com itens errados e `flag_divergencia_valor = true` | O WhatsApp **comprime** a foto (ex.: 364×1600 px para 48 itens = letras com ~4 px). Envie como **Documento** (📎 → Documento) ou em **HD**, ou salve direto da câmera no Drive. Em cupons muito longos, tire 2 fotos (metade de cima e de baixo) |
 | `flag_divergencia_valor = true` | Confira `texto_ocr`/`resposta_ia`; a IA pode ter perdido um item |
 | Testes de qualidade falharam | A mensagem do job lista as regras; rode `tests/test_data_quality.sql` para o relatório |
+| `Falha ao converter ... pillow-heif` no script | Instale o conversor: `pip install pillow pillow-heif` |
 | Arquivo novo não foi ingerido | Verifique a extensão (jpg/jpeg/png/pdf) e se ele está dentro de `landing/cupons_raw` |
 
 ---
