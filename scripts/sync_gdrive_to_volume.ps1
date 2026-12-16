@@ -1,21 +1,24 @@
 ﻿<#
 .SYNOPSIS
   Envia os cupons novos da pasta do Google Drive para o Databricks, roda o pipeline e move os
-  arquivos já lidos para a pasta "Cupons_Lidos", renomeados com a data da leitura e o status.
+  arquivos já lidos para a subpasta "Cupons_Lidos" (dentro da própria pasta de entrada), renomeados
+  com a data da leitura e o status. No Databricks, o job faz o mesmo no Volume
+  (landing/cupons_raw/Cupons_Lidos), com os mesmos nomes.
 
 .DESCRIPTION
   Fluxo:
     1. Envia ao Volume (landing.cupons_raw) os arquivos da pasta de entrada que ainda não estão lá.
        Fotos HEIC do iPhone (mesmo com extensão .jpg) são convertidas para JPEG antes do envio.
     2. Roda o job "cupons_fiscais_pipeline" e espera terminar (pule com -SemJob).
-    3. Consulta no Databricks o resultado de cada arquivo e move os já lidos para a pasta de lidos:
+    3. Consulta no Databricks o resultado de cada arquivo e move os já lidos para Cupons_Lidos:
          <AAAA-MM-DD_HHmm da leitura>_<STATUS>_<nome original>
          ex.: 2026-12-15_2158_OK_IMG_0515.jpg
               2026-12-15_2158_ILEGIVEL_PHOTO-2026-12-13.jpg   (fotografe de novo)
               2026-12-15_2158_DUPLICADO_copia.jpg             (mesma foto já enviada antes)
        Arquivos ainda não processados (ex.: além do limite max_cupons) continuam na pasta de entrada.
 
-  Resultado: a pasta de entrada (ex.: G:\Meu Drive\Cupons) fica só com o que ainda será lido.
+  Resultado: a raiz da pasta de entrada (ex.: G:\Meu Drive\Cupons) fica só com o que ainda será lido,
+  e o histórico fica em G:\Meu Drive\Cupons\Cupons_Lidos.
 
 .EXAMPLE
   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons"
@@ -26,7 +29,7 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$PastaLocal,
-    # Pasta para onde vão os arquivos lidos. Padrão: "Cupons_Lidos" ao lado da pasta de entrada.
+    # Pasta para onde vão os arquivos lidos. Padrão: subpasta "Cupons_Lidos" dentro da pasta de entrada.
     [string]$PastaLidos,
     [string]$Catalog = "cupons_fiscais_databricks",
     [string]$Profile = "DEFAULT",
@@ -47,8 +50,9 @@ if (-not (Test-Path -LiteralPath $PastaLocal)) {
 }
 $PastaLocal = (Resolve-Path -LiteralPath $PastaLocal).Path
 if (-not $PastaLidos) {
-    $PastaLidos = Join-Path (Split-Path -Parent $PastaLocal) "Cupons_Lidos"
+    $PastaLidos = Join-Path $PastaLocal "Cupons_Lidos"
 }
+$PastaLidosNorm = [System.IO.Path]::GetFullPath($PastaLidos).TrimEnd('\') + '\'
 
 # ---------------------------------------------------------------------------------------------
 # Funções auxiliares
@@ -125,8 +129,10 @@ foreach ($linha in $listagem) {
     if ($nome) { $remotos[$nome.ToLowerInvariant()] = $true }
 }
 
+# Busca recursiva (aceita subpastas), ignorando a pasta de lidos
 $locais = @(Get-ChildItem -LiteralPath $PastaLocal -File -Recurse |
-    Where-Object { $extensoes -contains $_.Extension.ToLowerInvariant() })
+    Where-Object { $extensoes -contains $_.Extension.ToLowerInvariant() } |
+    Where-Object { -not $_.FullName.StartsWith($PastaLidosNorm, [System.StringComparison]::OrdinalIgnoreCase) })
 if ($locais.Count -eq 0) {
     Write-Host "Nenhum cupom na pasta $PastaLocal. Nada a fazer."
     return

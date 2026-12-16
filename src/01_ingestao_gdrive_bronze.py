@@ -42,6 +42,8 @@ stream = (
     .option("recursiveFileLookup", "true")  # aceita subpastas (ex.: organizadas por mês)
     .load(ORIGEM)
     .where(F.lower(F.col("path")).rlike(EXTENSOES_VALIDAS))
+    # Cupons_Lidos guarda os arquivos já processados (notebook 04): nunca reingerir
+    .where(~F.col("path").contains("/Cupons_Lidos/"))
     .select(
         F.sha2(F.col("content"), 256).alias("file_hash"),
         F.col("path").alias("file_path"),

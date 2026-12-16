@@ -84,10 +84,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    S[00 setup_unity_catalog] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade]
+    S[00 setup_unity_catalog] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
 ```
 
-Um único job (`cupons_fiscais_pipeline`) executa as 5 tarefas em sequência. Cada tarefa é um notebook e
+Um único job (`cupons_fiscais_pipeline`) executa as 6 tarefas em sequência. Cada tarefa é um notebook e
 todas rodam em **compute Serverless**: não há cluster para configurar.
 
 ---
@@ -135,7 +135,8 @@ cupons_fiscais_databricks/
 │   ├── 00_setup_unity_catalog.sql      # Catálogo, schemas, volumes e tabelas Bronze/Silver
 │   ├── 01_ingestao_gdrive_bronze.py    # Auto Loader binaryFile → bronze.cupons_brutos (MERGE por hash)
 │   ├── 02_extracao_ia_silver.py        # OCR + IA + validação → silver.cupons_cabecalho / cupons_itens
-│   └── 03_modelagem_analitica_gold.sql # Views base + 3 tabelas Gold
+│   ├── 03_modelagem_analitica_gold.sql # Views base + 3 tabelas Gold
+│   └── 04_arquivar_lidos.py            # Move os arquivos lidos para landing/cupons_raw/Cupons_Lidos
 └── tests/
     └── test_data_quality.sql           # Regras de qualidade (bloqueantes e informativas)
 ```
@@ -152,7 +153,7 @@ Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e im
 
 | Schema | Objeto | Tipo | Descrição |
 |---|---|---|---|
-| `landing` | `cupons_raw` | Managed Volume | Fotos `.jpg/.jpeg/.png` e `.pdf` (subpastas permitidas) |
+| `landing` | `cupons_raw` | Managed Volume | Raiz: fotos `.jpg/.jpeg/.png` e `.pdf` **ainda não lidas**. Subpasta `Cupons_Lidos/`: arquivos já processados, renomeados `<data>_<STATUS>_<nome>` |
 | `bronze` | `checkpoints` | Managed Volume | Checkpoint do Auto Loader |
 | `bronze` | `cupons_brutos` | Tabela Delta | Binário + metadados + hash |
 | `silver` | `cupons_cabecalho` | Tabela Delta | 1 linha por arquivo processado (inclusive com erro) |
@@ -279,6 +280,26 @@ erDiagram
 ### 03 · `src/03_modelagem_analitica_gold.sql`
 Cria as views base (deduplicação por chave de acesso) e recria as três tabelas Gold com
 `CREATE OR REPLACE TABLE`. Detalhes na [seção 11](#11-camada-gold-e-dashboards).
+
+### 04 · `src/04_arquivar_lidos.py`
+Última tarefa do job (só roda se os testes passarem). Move os arquivos da **raiz** do Volume
+`landing.cupons_raw` para a subpasta `Cupons_Lidos`, com o mesmo padrão de nome usado no Drive:
+
+```
+/Volumes/cupons_fiscais_databricks/landing/cupons_raw/
+├── (fotos ainda não lidas)
+└── Cupons_Lidos/
+    ├── 2026-12-15_2130_OK_PHOTO-2026-12-13-19-45-28 (1).jpg
+    └── 2026-12-15_2157_OK_IMG_0515.jpg
+```
+
+| Situação do arquivo na raiz | Ação |
+|---|---|
+| Na Bronze e com status na Silver | Move como `<data da leitura>_<STATUS>_<nome>` e atualiza `file_path` na Bronze/Silver |
+| Mesmo conteúdo (hash) de um arquivo já ingerido com outro nome | Move como `<agora>_DUPLICADO_<nome>` |
+| Ainda não ingerido ou sem extração (ex.: além de `max_cupons`) | Permanece na raiz |
+
+A ingestão Bronze ignora a subpasta `Cupons_Lidos` (filtro no Auto Loader), então nada é reprocessado.
 
 ### Testes · `tests/test_data_quality.sql`
 Executa as regras de qualidade e **falha o job** (`raise_error`) se alguma regra bloqueante for violada.
@@ -530,7 +551,7 @@ A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda nã
    (`databricks fs cp`).
 2. Roda o job `cupons_fiscais_pipeline` e espera terminar.
 3. Consulta no Databricks o resultado de cada arquivo e **move os já lidos** para a pasta
-   `Cupons_Lidos` (criada ao lado de `Cupons`), renomeados com a **data/hora da leitura** e o **status**:
+   `Cupons_Lidos`, **dentro da própria pasta `Cupons`**, renomeados com a **data/hora da leitura** e o **status**:
 
    | Nome na pasta `Cupons_Lidos` | Significado |
    |---|---|
@@ -538,7 +559,16 @@ A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda nã
    | `2026-12-15_2157_ILEGIVEL_IMG_0516.jpg` | Não deu para ler: fotografe de novo e coloque a nova foto em `Cupons` |
    | `2026-12-15_2157_DUPLICADO_copia.jpg` | Mesma foto (mesmo conteúdo) de um arquivo já enviado antes |
 
-   Assim, **a pasta `Cupons` fica só com o que ainda será lido**. Arquivos que ficaram para a próxima
+   Estrutura resultante no Drive (o Volume do Databricks fica igual):
+   ```
+   G:\Meu Drive\Cupons\
+   ├── (fotos ainda não lidas)
+   └── Cupons_Lidos\
+       ├── 2026-12-15_2130_OK_PHOTO-2026-12-13-19-45-28 (1).jpg
+       └── 2026-12-15_2157_OK_IMG_0515.jpg
+   ```
+
+   Assim, **a raiz da pasta `Cupons` fica só com o que ainda será lido**. Arquivos que ficaram para a próxima
    execução (por exemplo, além do limite `max_cupons`) continuam nela. Se o job falhar, nada é movido.
    Para usar outra pasta de destino, passe `-PastaLidos "G:\Meu Drive\<pasta>"`.
 

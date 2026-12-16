@@ -67,6 +67,14 @@ resources:
           notebook_task:
             notebook_path: ./tests/test_data_quality.sql
 
+        # Última tarefa: move os arquivos já lidos para landing/cupons_raw/Cupons_Lidos
+        # (só roda se os testes de qualidade passarem)
+        - task_key: arquivar_lidos
+          depends_on:
+            - task_key: testes_qualidade
+          notebook_task:
+            notebook_path: ./src/04_arquivar_lidos.py
+
 targets:
   dev:
     default: true
