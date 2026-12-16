@@ -116,4 +116,19 @@ COMMENT 'Silver: itens dos cupons fiscais';
 
 -- COMMAND ----------
 
+-- Controle da integração com o Google Drive: cada arquivo do Drive (pelo ID) é baixado uma única vez,
+-- e depois de lido é movido no Drive para Cupons/Cupons_Lidos.
+CREATE TABLE IF NOT EXISTS landing.gdrive_arquivos (
+  drive_file_id       STRING    NOT NULL COMMENT 'ID do arquivo no Google Drive (chave)',
+  drive_nome          STRING             COMMENT 'Nome original no Drive',
+  nome_volume         STRING             COMMENT 'Nome gravado em landing/cupons_raw (HEIC vira .jpg)',
+  convertido_heic     BOOLEAN            COMMENT 'TRUE se a foto era HEIC e foi convertida para JPEG',
+  baixado_em          TIMESTAMP          COMMENT 'Quando foi copiado do Drive para o Volume',
+  movido_no_drive_em  TIMESTAMP          COMMENT 'Quando foi movido para Cupons_Lidos no Drive',
+  nome_lido_drive     STRING             COMMENT 'Nome final em Cupons_Lidos no Drive'
+)
+COMMENT 'Controle dos arquivos baixados do Google Drive';
+
+-- COMMAND ----------
+
 SHOW TABLES IN silver;

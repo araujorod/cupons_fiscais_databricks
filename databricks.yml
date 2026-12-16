@@ -1,7 +1,7 @@
 # Databricks Asset Bundle (Declarative Automation Bundle) do pipeline de cupons fiscais.
-#   databricks bundle validate -t dev --profile DEFAULT
-#   databricks bundle deploy   -t dev --profile DEFAULT
-#   databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT
+#   databricks bundle validate --profile DEFAULT
+#   databricks bundle deploy   --profile DEFAULT
+#   databricks bundle run cupons_fiscais_pipeline --profile DEFAULT     # roda agora, sem esperar o agendamento
 bundle:
   name: cupons_fiscais_databricks
 
@@ -12,21 +12,28 @@ variables:
   modelo_ia:
     description: Endpoint de modelo usado pelo ai_query (precisa aceitar imagem para o fallback multimodal)
     default: system.ai.llama-4-maverick
+  gdrive_pasta:
+    description: Nome da pasta do Google Drive compartilhada com a conta de serviço
+    default: Cupons
+  agendamento:
+    description: Cron (Quartz) do job. Padrão de hora em hora; diário às 7h seria "0 0 7 * * ?"
+    default: "0 0 * * * ?"
+  status_agendamento:
+    description: UNPAUSED (ativo) ou PAUSED
+    default: UNPAUSED
 
 resources:
   jobs:
     cupons_fiscais_pipeline:
       name: cupons_fiscais_pipeline
       description: >-
-        Google Drive/Volume -> Bronze (Auto Loader) -> Silver (ai_parse_document + ai_query)
-        -> Gold (tabelas para AI/BI Dashboards) -> testes de qualidade.
+        Google Drive -> Volume -> Bronze (Auto Loader) -> Silver (ai_parse_document + ai_query)
+        -> Gold (tabelas para AI/BI Dashboards) -> testes de qualidade -> arquivamento (Volume e Drive).
       max_concurrent_runs: 1
-      # Diário às 07:00 (horário de Brasília). Começa PAUSADO: ative pela UI ou mude para UNPAUSED.
-      # De hora em hora: "0 0 * * * ?"
       schedule:
-        quartz_cron_expression: "0 0 7 * * ?"
+        quartz_cron_expression: ${var.agendamento}
         timezone_id: America/Sao_Paulo
-        pause_status: PAUSED
+        pause_status: ${var.status_agendamento}
       # Parâmetros de job: são repassados automaticamente aos widgets de todos os notebooks
       parameters:
         - name: catalog
@@ -37,15 +44,26 @@ resources:
           default: "false"
         - name: max_cupons
           default: "200"
+        - name: gdrive_pasta
+          default: ${var.gdrive_pasta}
+        - name: gdrive_pasta_id
+          default: ""
       # Sem cluster definido: todas as tasks rodam em compute Serverless
       tasks:
         - task_key: setup_unity_catalog
           notebook_task:
             notebook_path: ./src/00_setup_unity_catalog.sql
 
-        - task_key: ingestao_bronze
+        # Copia as fotos novas da pasta do Google Drive para o Volume (sem depender do PC)
+        - task_key: baixar_google_drive
           depends_on:
             - task_key: setup_unity_catalog
+          notebook_task:
+            notebook_path: ./src/00b_baixar_google_drive.py
+
+        - task_key: ingestao_bronze
+          depends_on:
+            - task_key: baixar_google_drive
           notebook_task:
             notebook_path: ./src/01_ingestao_gdrive_bronze.py
 
@@ -67,7 +85,7 @@ resources:
           notebook_task:
             notebook_path: ./tests/test_data_quality.sql
 
-        # Última tarefa: move os arquivos já lidos para landing/cupons_raw/Cupons_Lidos
+        # Última tarefa: move os arquivos já lidos para Cupons_Lidos no Volume e no Google Drive
         # (só roda se os testes de qualidade passarem)
         - task_key: arquivar_lidos
           depends_on:
@@ -76,8 +94,10 @@ resources:
             notebook_path: ./src/04_arquivar_lidos.py
 
 targets:
-  dev:
+  # Produção: agendamento ativo, sem prefixo no nome do job
+  prod:
     default: true
-    mode: development
+    mode: production
     workspace:
       profile: DEFAULT
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

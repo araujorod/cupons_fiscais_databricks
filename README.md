@@ -43,7 +43,7 @@ mas ficam esquecidos na carteira ou viram fotos soltas no celular. Digitar isso 
 | Etapa | O que acontece |
 |---|---|
 | 📱 Captura | Você fotografa o cupom e compartilha pelo WhatsApp para a pasta `Cupons` do Google Drive |
-| 🔄 Sincronização | O Google Drive para Desktop espelha a pasta no PC; um script envia só as fotos novas para um **Volume** do Unity Catalog |
+| 🔄 Download | O job do Databricks, agendado de hora em hora, baixa as fotos novas da pasta pela **API do Google Drive** (conta de serviço) para um **Volume** do Unity Catalog. Nenhum computador precisa estar ligado |
 | 🥉 Bronze | O **Auto Loader** lê os arquivos novos e guarda o binário + hash SHA-256 |
 | 🥈 Silver | `ai_parse_document` faz o OCR e `ai_query` estrutura o cupom em JSON validado por schema (cabeçalho, itens, categoria) |
 | 🥇 Gold | Tabelas prontas para dashboard: gasto mensal, gasto por categoria, evolução de preços |
@@ -63,8 +63,7 @@ mas ficam esquecidos na carteira ou viram fotos soltas no celular. Digitar isso 
 flowchart LR
     subgraph Captura
         A[📱 Foto do cupom<br/>WhatsApp] --> B[☁️ Google Drive<br/>pasta Cupons]
-        B --> C[💻 Drive para Desktop<br/>pasta local]
-        C -->|sync_gdrive_to_volume.ps1<br/>databricks fs cp| D
+        B -->|API do Google Drive<br/>conta de serviço| D
     end
 
     subgraph UC["Unity Catalog · cupons_fiscais_databricks"]
@@ -84,10 +83,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    S[00 setup_unity_catalog] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
+    S[00 setup_unity_catalog] --> D[00b baixar_google_drive] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
 ```
 
-Um único job (`cupons_fiscais_pipeline`) executa as 6 tarefas em sequência. Cada tarefa é um notebook e
+Um único job (`cupons_fiscais_pipeline`) executa as 7 tarefas em sequência, **agendado de hora em hora**. Cada tarefa é um notebook e
 todas rodam em **compute Serverless**: não há cluster para configurar.
 
 ---
@@ -105,7 +104,7 @@ todas rodam em **compute Serverless**: não há cluster para configurar.
 | Estruturação | `ai_query` com **Structured Outputs** (`responseFormat` = `json_schema`, `strict`) | O modelo é obrigado a seguir o schema, inclusive o `enum` de categorias |
 | Modelo | `system.ai.llama-4-maverick` (configurável) | Disponível no Free Edition e **multimodal**, o que permite o fallback lendo a imagem diretamente |
 | Deploy | **Databricks Asset Bundles** (`databricks.yml`) | Infraestrutura como código, versionada no Git |
-| Integração com o Drive | Drive para Desktop + script PowerShell | O conector nativo de Google Drive (Lakeflow Connect) normalmente não existe no Free Edition |
+| Integração com o Drive | **API do Google Drive** chamada pelo próprio job, com **conta de serviço** e chave no **Databricks Secrets** | Roda 100% na nuvem (sem PC ligado). O conector nativo (Lakeflow Connect) normalmente não existe no Free Edition |
 
 ### Nome do catálogo
 O catálogo se chama `cupons_fiscais_databricks`, igual ao repositório. Por usar apenas letras e `_`, ele
@@ -128,11 +127,10 @@ cupons_fiscais_databricks/
 ├── README.md                           # Este documento
 ├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, target dev
 ├── .gitignore                          # Ignora .databricks/ e QUALQUER imagem/PDF (dados pessoais)
-├── scripts/
-│   ├── sync_gdrive_to_volume.ps1       # Pasta local do Google Drive → Volume (somente arquivos novos)
-│   └── converter_heic.py               # Converte fotos HEIC do iPhone para JPEG antes do envio
 ├── src/
 │   ├── 00_setup_unity_catalog.sql      # Catálogo, schemas, volumes e tabelas Bronze/Silver
+│   ├── 00b_baixar_google_drive.py      # Google Drive (API, conta de serviço) → Volume; converte HEIC
+│   ├── gdrive_utils.py                 # Funções da API do Google Drive (listar, baixar, mover, HEIC)
 │   ├── 01_ingestao_gdrive_bronze.py    # Auto Loader binaryFile → bronze.cupons_brutos (MERGE por hash)
 │   ├── 02_extracao_ia_silver.py        # OCR + IA + validação → silver.cupons_cabecalho / cupons_itens
 │   ├── 03_modelagem_analitica_gold.sql # Views base + 3 tabelas Gold
@@ -158,6 +156,7 @@ Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e im
 | `bronze` | `cupons_brutos` | Tabela Delta | Binário + metadados + hash |
 | `silver` | `cupons_cabecalho` | Tabela Delta | 1 linha por arquivo processado (inclusive com erro) |
 | `silver` | `cupons_itens` | Tabela Delta | Itens dos cupons OK |
+| `landing` | `gdrive_arquivos` | Tabela Delta | Controle do Drive: cada arquivo (pelo ID) baixado uma única vez, e quando/como foi movido para `Cupons_Lidos` |
 | `silver` | `stg_extracao_parse`, `stg_extracao_ia` | Tabelas Delta | Staging da última execução (auditoria/depuração) |
 | `gold` | `vw_cupons_validos`, `vw_itens_validos` | Views | Base deduplicada para as tabelas Gold |
 | `gold` | `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos` | Tabelas Delta | Consumo em dashboards |
@@ -247,6 +246,20 @@ erDiagram
 - Cria as tabelas Bronze e Silver com **schema explícito**, comentários em cada coluna e `CLUSTER BY (file_hash)`.
 - Tudo é `IF NOT EXISTS`: a tarefa roda em toda execução do job sem efeito colateral.
 
+### 00b · `src/00b_baixar_google_drive.py`
+1. Lê a chave da conta de serviço do **Databricks Secrets** (`cupons_fiscais/gdrive_service_account`). Se não
+   existir, a etapa é ignorada (o pipeline continua funcionando com upload manual no Volume).
+2. Localiza a pasta `Cupons` (parâmetro `gdrive_pasta`, ou o ID em `gdrive_pasta_id`) e lista **só a raiz**:
+   a subpasta `Cupons_Lidos` fica de fora.
+3. Ignora arquivos cujo **ID do Drive** já está em `landing.gdrive_arquivos` (baixados antes).
+4. Baixa cada arquivo novo para `landing/cupons_raw`. Fotos **HEIC** (detectadas pela assinatura, mesmo com
+   extensão `.jpg`) são convertidas para JPEG. Se o nome já tiver sido usado por outro arquivo, ganha um sufixo
+   `(gd-<id>)`, para o Auto Loader não confundir com o arquivo antigo.
+5. Registra o download em `landing.gdrive_arquivos`.
+
+Requer acesso à internet a partir do serverless (`googleapis.com`) e ao PyPI (`google-auth`, `pillow-heif`),
+ambos disponíveis no Free Edition.
+
 ### 01 · `src/01_ingestao_gdrive_bronze.py`
 1. **Leitura:** `spark.readStream.format("cloudFiles").option("cloudFiles.format", "binaryFile")` sobre
    o Volume, com `recursiveFileLookup` para aceitar subpastas.
@@ -282,8 +295,8 @@ Cria as views base (deduplicação por chave de acesso) e recria as três tabela
 `CREATE OR REPLACE TABLE`. Detalhes na [seção 11](#11-camada-gold-e-dashboards).
 
 ### 04 · `src/04_arquivar_lidos.py`
-Última tarefa do job (só roda se os testes passarem). Move os arquivos da **raiz** do Volume
-`landing.cupons_raw` para a subpasta `Cupons_Lidos`, com o mesmo padrão de nome usado no Drive:
+Última tarefa do job (só roda se os testes passarem). Move os arquivos lidos para `Cupons_Lidos` **no Volume e
+no Google Drive**, com o mesmo padrão de nome nos dois lados:
 
 ```
 /Volumes/cupons_fiscais_databricks/landing/cupons_raw/
@@ -300,6 +313,11 @@ Cria as views base (deduplicação por chave de acesso) e recria as três tabela
 | Ainda não ingerido ou sem extração (ex.: além de `max_cupons`) | Permanece na raiz |
 
 A ingestão Bronze ignora a subpasta `Cupons_Lidos` (filtro no Auto Loader), então nada é reprocessado.
+
+No **Google Drive**, para cada arquivo de `landing.gdrive_arquivos` ainda não movido, a etapa usa o mesmo
+prefixo (`<data>_<STATUS>` ou `<data>_DUPLICADO`) e move o arquivo de `Cupons` para `Cupons/Cupons_Lidos`.
+Falhas de movimentação são refeitas na execução seguinte; arquivos apagados manualmente no Drive são marcados
+como `NAO_ENCONTRADO_NO_DRIVE`.
 
 ### Testes · `tests/test_data_quality.sql`
 Executa as regras de qualidade e **falha o job** (`raise_error`) se alguma regra bloqueante for violada.
@@ -498,108 +516,89 @@ ORDER BY produto, preco_medio;
 
 ## 12. Guia de instalação em 5 passos
 
+Depois de configurado, **nada depende do seu computador**: o celular salva a foto no Google Drive e o
+job do Databricks, agendado de hora em hora, faz o resto na nuvem.
+
 ### Pré-requisitos
 - Conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition).
-- [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) v0.250+.
-- Windows com PowerShell (para o script de sincronização) e o Google Drive para Desktop.
+- [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) v0.250+ (só para instalar e manter).
+- Conta Google com o Google Drive e acesso ao [Google Cloud Console](https://console.cloud.google.com) (gratuito).
 
 ### Passo 1: instale e autentique a CLI
 ```powershell
 winget install Databricks.DatabricksCLI
 databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile DEFAULT
 ```
-O bundle usa o perfil `DEFAULT` (`targets.dev.workspace.profile` no `databricks.yml`).
+O bundle usa o perfil `DEFAULT` (`targets.prod.workspace.profile` no `databricks.yml`).
 
-### Passo 2: implante o bundle e crie a estrutura
+### Passo 2: crie a conta de serviço do Google e compartilhe a pasta
+1. No [Google Cloud Console](https://console.cloud.google.com), crie um projeto (ex.: `cupons-databricks`).
+2. Em *APIs e serviços*, ative a **Google Drive API**.
+3. Em *IAM e administrador → Contas de serviço*, crie uma conta de serviço e gere uma **chave JSON**.
+   Ela tem um e-mail como `nome@projeto.iam.gserviceaccount.com`.
+4. No Google Drive, crie a pasta **`Cupons`** e compartilhe-a com esse e-mail como **Editor**. A permissão de
+   Editor é necessária para mover os arquivos lidos para `Cupons/Cupons_Lidos`.
+
+### Passo 3: guarde a chave no Databricks Secrets
+```powershell
+databricks secrets create-scope cupons_fiscais --profile DEFAULT
+Get-Content .\minha-chave.json -Raw | databricks secrets put-secret cupons_fiscais gdrive_service_account --profile DEFAULT
+```
+Depois disso, **apague o arquivo JSON do computador** (ou guarde-o fora de qualquer pasta versionada).
+O `.gitignore` bloqueia `*.json`, mas a chave dá acesso à pasta do Drive.
+
+### Passo 4: implante e rode
 ```powershell
 git clone https://github.com/<usuario>/cupons_fiscais_databricks.git
 cd cupons_fiscais_databricks
-databricks bundle validate -t dev --profile DEFAULT
-databricks bundle deploy   -t dev --profile DEFAULT
-databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT
-```
-A primeira execução cria catálogo, schemas, volumes e tabelas. Como ainda não há fotos, a Silver informa
-"Nada a processar".
-
-- *Sem CLI?* Importe os arquivos de `src/` e `tests/` em **Workspace → Import**, rode
-  `00_setup_unity_catalog` e crie o job pela UI, com as tasks na mesma ordem.
-- *Sem permissão para criar catálogos?* Rode com `--var catalog=workspace`.
-
-### Passo 3: conecte o Google Drive
-1. **WhatsApp → Drive (celular):** abra a foto → **Compartilhar** → **Drive** → pasta `Cupons`.
-   ⚠️ **Qualidade importa:** o WhatsApp comprime fotos enviadas normalmente. Para cupons longos, envie a foto
-   como **Documento** ou em **HD**, ou salve direto da câmera para o Drive. No
-   Android, o botão também pode aparecer como "Salvar no Drive".
-2. **Drive → PC:** instale o [Google Drive para Desktop](https://www.google.com/drive/download/). A pasta
-   aparece como `G:\Meu Drive\Cupons`.
-3. **PC → Databricks:**
-   ```powershell
-   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons"          # envia, processa e move os lidos
-   .\scripts\sync_gdrive_to_volume.ps1 -PastaLocal "G:\Meu Drive\Cupons" -SemJob  # só envia
-   ```
-4. **(Opcional) Automatize** com o Agendador de Tarefas do Windows:
-   ```powershell
-   $script = "<caminho-do-repo>\scripts\sync_gdrive_to_volume.ps1"
-   $acao = New-ScheduledTaskAction -Execute "powershell.exe" `
-       -Argument "-ExecutionPolicy Bypass -File `"$script`" -PastaLocal `"G:\Meu Drive\Cupons`""
-   $gatilho = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
-   Register-ScheduledTask -TaskName "Cupons para Databricks" -Action $acao -Trigger $gatilho
-   ```
-
-**Como o script funciona:**
-1. Lista os arquivos que já estão no Volume (`databricks fs ls`), compara pelo nome e envia só os novos
-   (`databricks fs cp`).
-2. Roda o job `cupons_fiscais_pipeline` e espera terminar.
-3. Consulta no Databricks o resultado de cada arquivo e **move os já lidos** para a pasta
-   `Cupons_Lidos`, **dentro da própria pasta `Cupons`**, renomeados com a **data/hora da leitura** e o **status**:
-
-   | Nome na pasta `Cupons_Lidos` | Significado |
-   |---|---|
-   | `2026-12-15_2157_OK_IMG_0515.jpg` | Lido com sucesso em 15/12/2026 às 21:57 |
-   | `2026-12-15_2157_ILEGIVEL_IMG_0516.jpg` | Não deu para ler: fotografe de novo e coloque a nova foto em `Cupons` |
-   | `2026-12-15_2157_DUPLICADO_copia.jpg` | Mesma foto (mesmo conteúdo) de um arquivo já enviado antes |
-
-   Estrutura resultante no Drive (o Volume do Databricks fica igual):
-   ```
-   G:\Meu Drive\Cupons\
-   ├── (fotos ainda não lidas)
-   └── Cupons_Lidos\
-       ├── 2026-12-15_2130_OK_PHOTO-2026-12-13-19-45-28 (1).jpg
-       └── 2026-12-15_2157_OK_IMG_0515.jpg
-   ```
-
-   Assim, **a raiz da pasta `Cupons` fica só com o que ainda será lido**. Arquivos que ficaram para a próxima
-   execução (por exemplo, além do limite `max_cupons`) continuam nela. Se o job falhar, nada é movido.
-   Para usar outra pasta de destino, passe `-PastaLidos "G:\Meu Drive\<pasta>"`.
-
-Duplicatas de conteúdo são resolvidas pelo hash no pipeline.
-
-**Fotos de iPhone (HEIC):** o iPhone pode gravar HEIC mesmo com extensão `.jpg`, e as AI Functions não
-leem esse formato. O script detecta o HEIC pela assinatura do arquivo e o converte para JPEG antes do envio
-(`scripts/converter_heic.py`). Pré-requisito, uma única vez: `pip install pillow pillow-heif`.
-
-**Alternativas:**
-- **Upload manual:** Catalog Explorer → `cupons_fiscais_databricks` → `landing` → `cupons_raw` →
-  *Upload to this volume*.
-- **Conector nativo** (Lakeflow Connect / Google Drive), se disponível no seu workspace: em *Data Ingestion*,
-  aponte a pasta para o Volume `landing.cupons_raw`.
-
-### Passo 4: rode e confira
-```powershell
-databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT
+databricks bundle validate --profile DEFAULT
+databricks bundle deploy   --profile DEFAULT
+databricks bundle run cupons_fiscais_pipeline --profile DEFAULT   # primeira execução: cria a estrutura
 ```
 ```sql
 SELECT status_extracao, count(*) FROM cupons_fiscais_databricks.silver.cupons_cabecalho GROUP BY 1;
 SELECT * FROM cupons_fiscais_databricks.gold.gastos_mensais ORDER BY mes_referencia DESC;
 ```
+- *Sem permissão para criar catálogos?* Use `--var catalog=workspace` no deploy.
+- *Mais de uma pasta chamada `Cupons` visível para a conta de serviço?* Informe o ID da pasta no parâmetro
+  `gdrive_pasta_id` do job (o ID é a parte final da URL da pasta no Drive).
 
-### Passo 5: agende e crie o dashboard
-- O job já vem com agendamento **diário às 07:00 (America/Sao_Paulo)**, porém **pausado**. Ative em
-  *Jobs & Pipelines → cupons_fiscais_pipeline → Schedules & Triggers → Unpause*.
-  - Para rodar de hora em hora, use o cron `0 0 * * * ?`.
-  - O target `dev` usa `mode: development`, que mantém agendamentos pausados no deploy; ative pela UI.
-- Crie o dashboard em *Dashboards → Create dashboard*, usando as tabelas de `gold` (sugestões na
-  [seção 11](#11-camada-gold-e-dashboards)).
+### Passo 5: use no dia a dia e crie o dashboard
+1. **Celular → Drive:** abra a foto do cupom → **Compartilhar** → **Drive** → pasta **`Cupons`**.
+   No Android, o botão também pode aparecer como "Salvar no Drive"; funciona também direto da câmera.
+   ⚠️ **Qualidade importa:** o WhatsApp comprime fotos enviadas normalmente. Para cupons longos, envie como
+   **Documento** ou em **HD**, ou salve direto da câmera no Drive.
+2. **Pronto.** Na próxima execução agendada (de hora em hora), o job baixa a foto, lê com IA, atualiza a Gold
+   e move a foto para `Cupons/Cupons_Lidos` no Drive, renomeada com a data da leitura e o status:
+
+   | Nome em `Cupons/Cupons_Lidos` | Significado |
+   |---|---|
+   | `2026-12-15_2157_OK_IMG_0515.jpg` | Lido com sucesso em 15/12/2026 às 21:57 |
+   | `2026-12-15_2157_ILEGIVEL_IMG_0516.jpg` | Não deu para ler: fotografe de novo e coloque a nova foto em `Cupons` |
+   | `2026-12-15_2157_DUPLICADO_copia.jpg` | Mesma foto (mesmo conteúdo) de um arquivo já enviado antes |
+
+   ```
+   Google Drive                              Databricks (Volume landing/cupons_raw)
+   Cupons/                                   cupons_raw/
+   ├── (fotos ainda não lidas)               ├── (fotos ainda não lidas)
+   └── Cupons_Lidos/                         └── Cupons_Lidos/
+       └── 2026-12-15_2157_OK_IMG_0515.jpg       └── 2026-12-15_2157_OK_IMG_0515.jpg
+   ```
+3. **Dashboard:** *Dashboards → Create dashboard*, usando as tabelas de `gold` (sugestões na
+   [seção 11](#11-camada-gold-e-dashboards)).
+
+**Agendamento:** de hora em hora (`0 0 * * * ?`, America/Sao_Paulo), **ativo**. Para mudar, use as variáveis
+`agendamento` e `status_agendamento` no deploy, por exemplo diário às 7h:
+`databricks bundle deploy --profile DEFAULT --var agendamento="0 0 7 * * ?"`. Uma execução sem fotos novas leva
+1 a 2 minutos de compute serverless.
+
+**Fotos de iPhone (HEIC):** o iPhone pode gravar HEIC mesmo com extensão `.jpg`, e as AI Functions não leem
+esse formato. O notebook `00b_baixar_google_drive` detecta o HEIC pela assinatura do arquivo e converte para
+JPEG na nuvem (`pillow-heif`).
+
+**Alternativa sem Google Drive:** envie a foto direto ao Volume (Catalog Explorer →
+`cupons_fiscais_databricks` → `landing` → `cupons_raw` → *Upload to this volume*). Se o segredo
+`cupons_fiscais/gdrive_service_account` não existir, a etapa do Drive é ignorada e o resto funciona igual.
 
 ---
 
@@ -607,10 +606,10 @@ SELECT * FROM cupons_fiscais_databricks.gold.gastos_mensais ORDER BY mes_referen
 
 | Tarefa | Como |
 |---|---|
-| Adicionar cupons | Coloque a foto em `Cupons` e rode `sync_gdrive_to_volume.ps1` (ou deixe o Agendador do Windows rodar): ela vai para `Cupons_Lidos` renomeada |
+| Adicionar cupons | Salve a foto na pasta `Cupons` do Google Drive (pelo celular). Em até 1 hora ela é lida e vai para `Cupons/Cupons_Lidos` renomeada |
 | Saber o que já foi lido | Pasta `Cupons_Lidos`: data/hora da leitura e status no início do nome |
-| Rodar agora | `databricks bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT` |
-| Reprocessar falhas transitórias | `... bundle run cupons_fiscais_pipeline -t dev --profile DEFAULT --params reprocessar_erros=true` |
+| Rodar agora (sem esperar o agendamento) | `databricks bundle run cupons_fiscais_pipeline --profile DEFAULT`, ou *Run now* no job pela UI/app do Databricks |
+| Reprocessar falhas transitórias | `databricks bundle run cupons_fiscais_pipeline --profile DEFAULT --params reprocessar_erros=true` |
 | Reprocessar um cupom específico | `DELETE FROM cupons_fiscais_databricks.silver.cupons_cabecalho WHERE file_name = '...'` e rode o job |
 | Ver o que a IA leu | Colunas `texto_ocr` e `resposta_ia` de `silver.cupons_cabecalho` |
 | Conferir cupons suspeitos | `SELECT * FROM silver.cupons_cabecalho WHERE flag_divergencia_valor` |
@@ -665,12 +664,14 @@ Modelos testados: `system.ai.llama-4-maverick` e `databricks-llama-4-maverick`. 
 | `the input endpointName should be a foldable STRING` | O endpoint do `ai_query` precisa ser literal; o notebook já trata isso via widget |
 | `ai_parse_document` não encontrado | Requer runtime 17.3+. No Serverless já vem; em cluster clássico, atualize o DBR |
 | Catálogo não pode ser criado | Use `--var catalog=workspace` |
-| `Não foi possível listar dbfs:/Volumes/...` no script | Rode o job (ou o notebook 00) antes, para criar o Volume |
 | Muitos `ILEGIVEL` | Boa luz, cupom inteiro no quadro, sem dobras. Cupons térmicos desbotam: fotografe logo |
 | Cupom longo com itens errados e `flag_divergencia_valor = true` | O WhatsApp **comprime** a foto (ex.: 364×1600 px para 48 itens = letras com ~4 px). Envie como **Documento** (📎 → Documento) ou em **HD**, ou salve direto da câmera no Drive. Em cupons muito longos, tire 2 fotos (metade de cima e de baixo) |
 | `flag_divergencia_valor = true` | Confira `texto_ocr`/`resposta_ia`; a IA pode ter perdido um item |
 | Testes de qualidade falharam | A mensagem do job lista as regras; rode `tests/test_data_quality.sql` para o relatório |
-| `Falha ao converter ... pillow-heif` no script | Instale o conversor: `pip install pillow pillow-heif` |
+| `Pasta 'Cupons' não encontrada no Google Drive` | Compartilhe a pasta com o e-mail da conta de serviço (Editor) |
+| `Há N pastas chamadas 'Cupons'` | Informe o ID da pasta no parâmetro `gdrive_pasta_id` |
+| Foto continua em `Cupons` no Drive | Ainda não foi lida (aguarde a próxima hora), o job falhou (veja *Jobs & Pipelines*) ou passou do `max_cupons` |
+| `403` ao mover no Drive | A conta de serviço precisa ser **Editor** da pasta, não Leitor |
 | Arquivo novo não foi ingerido | Verifique a extensão (jpg/jpeg/png/pdf) e se ele está dentro de `landing/cupons_raw` |
 
 ---

@@ -8,3 +8,7 @@ __pycache__/
 *.jpeg
 *.png
 *.pdf
+
+# Chaves e credenciais (NUNCA versionar)
+*.json
+!**/package.json
