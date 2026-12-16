@@ -8,6 +8,13 @@ __pycache__/
 *.jpeg
 *.png
 *.pdf
+*.heic
+*.heif
+*.[Jj][Pp][Gg]
+*.[Jj][Pp][Ee][Gg]
+*.[Pp][Nn][Gg]
+*.[Pp][Dd][Ff]
+*.[Hh][Ee][Ii][Cc]
 
 # Chaves e credenciais (NUNCA versionar)
 *.json

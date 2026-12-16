@@ -1,180 +1,223 @@
+<div align="center">
+
 # 🧾 Cupons Fiscais → Databricks
 
-**Pipeline de dados ponta a ponta para finanças pessoais:** fotografe o cupom fiscal, mande pelo WhatsApp
-para uma pasta do Google Drive e, minutos depois, tenha seus gastos organizados por mês, estabelecimento,
-categoria e até a **evolução do preço de cada produto** (sua inflação pessoal), tudo extraído por
-**IA nativa do Databricks**.
+**Finanças pessoais a partir de fotos de cupons fiscais, com IA nativa do Databricks.**
 
-Construído para o **Databricks Free Edition**: 100% **Serverless**, governado pelo **Unity Catalog**,
-organizado em **Arquitetura Medallion** (Bronze → Silver → Gold) e implantado com **Databricks Asset Bundles**.
+Fotografe o cupom, salve no Google Drive e, na próxima hora, seus gastos aparecem organizados por mês,
+estabelecimento e categoria, junto com a **evolução do preço de cada produto** (sua inflação pessoal).
+Você consulta tudo num dashboard ou faz perguntas em português ao Genie.
+
+![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
+![Serverless](https://img.shields.io/badge/compute-Serverless-0072B2)
+![Unity Catalog](https://img.shields.io/badge/governança-Unity%20Catalog-009E73)
+![Delta Lake](https://img.shields.io/badge/storage-Delta%20Lake-00ADD4)
+![AI Functions](https://img.shields.io/badge/IA-ai__parse__document%20%2B%20ai__query-CC79A7)
+![Bundles](https://img.shields.io/badge/deploy-Asset%20Bundles-E69F00)
+![Status](https://img.shields.io/badge/status-em%20produção-success)
+
+</div>
 
 ---
 
 ## Sumário
 
 1. [Visão geral](#1-visão-geral)
-2. [Arquitetura](#2-arquitetura)
-3. [Tecnologias e decisões de projeto](#3-tecnologias-e-decisões-de-projeto)
-4. [Estrutura do repositório](#4-estrutura-do-repositório)
-5. [Modelo de dados (dicionário)](#5-modelo-de-dados-dicionário)
-6. [Etapas do pipeline em detalhe](#6-etapas-do-pipeline-em-detalhe)
-7. [A extração com IA](#7-a-extração-com-ia)
-8. [Idempotência: por que nada duplica](#8-idempotência-por-que-nada-duplica)
-9. [Tratamento de erros e status de extração](#9-tratamento-de-erros-e-status-de-extração)
-10. [Qualidade de dados](#10-qualidade-de-dados)
-11. [Camada Gold e dashboards](#11-camada-gold-e-dashboards)
-12. [Guia de instalação em 5 passos](#12-guia-de-instalação-em-5-passos)
-13. [Operação do dia a dia](#13-operação-do-dia-a-dia)
-14. [Parâmetros e configuração](#14-parâmetros-e-configuração)
-15. [Custos, cotas e privacidade](#15-custos-cotas-e-privacidade)
-16. [Troubleshooting](#16-troubleshooting)
-17. [Validação realizada](#17-validação-realizada)
-18. [Próximos passos](#18-próximos-passos)
+2. [Funcionalidades](#2-funcionalidades)
+3. [Arquitetura](#3-arquitetura)
+4. [Stack e decisões de projeto](#4-stack-e-decisões-de-projeto)
+5. [Estrutura do repositório](#5-estrutura-do-repositório)
+6. [Modelo de dados](#6-modelo-de-dados)
+7. [Etapas do pipeline](#7-etapas-do-pipeline)
+8. [Extração com IA](#8-extração-com-ia)
+9. [Idempotência](#9-idempotência)
+10. [Tratamento de erros](#10-tratamento-de-erros)
+11. [Qualidade de dados](#11-qualidade-de-dados)
+12. [Camada Gold](#12-camada-gold)
+13. [Dashboard AI/BI](#13-dashboard-aibi)
+14. [Genie: perguntas em linguagem natural](#14-genie-perguntas-em-linguagem-natural)
+15. [Instalação](#15-instalação)
+16. [Operação do dia a dia](#16-operação-do-dia-a-dia)
+17. [Configuração](#17-configuração)
+18. [Custos, cotas, segurança e privacidade](#18-custos-cotas-segurança-e-privacidade)
+19. [Troubleshooting](#19-troubleshooting)
+20. [Validação e status do projeto](#20-validação-e-status-do-projeto)
+21. [Histórico de evolução](#21-histórico-de-evolução)
+22. [Roadmap](#22-roadmap)
+23. [Contribuindo](#23-contribuindo)
+24. [Licença](#24-licença)
 
 ---
 
 ## 1. Visão geral
 
 ### O problema
-Cupons fiscais têm muita informação útil (onde, quando, o quê, quanto e por quanto cada item foi comprado),
-mas ficam esquecidos na carteira ou viram fotos soltas no celular. Digitar isso numa planilha é inviável.
+Um cupom fiscal brasileiro (NFC-e ou CF-e SAT) diz onde, quando, o que e por quanto cada item foi comprado.
+Mesmo assim, ele acaba esquecido na carteira ou vira uma foto perdida no celular. Passar isso para uma
+planilha à mão é trabalhoso demais para virar hábito.
 
 ### A solução
+Um pipeline de dados ponta a ponta, **100% na nuvem**, que roda no **Databricks Free Edition**:
+
 | Etapa | O que acontece |
 |---|---|
-| 📱 Captura | Você fotografa o cupom e compartilha pelo WhatsApp para a pasta `Cupons` do Google Drive |
-| 🔄 Download | O job do Databricks, agendado de hora em hora, baixa as fotos novas da pasta pela **API do Google Drive** (conta de serviço) para um **Volume** do Unity Catalog. Nenhum computador precisa estar ligado |
-| 🥉 Bronze | O **Auto Loader** lê os arquivos novos e guarda o binário + hash SHA-256 |
-| 🥈 Silver | `ai_parse_document` faz o OCR e `ai_query` estrutura o cupom em JSON validado por schema (cabeçalho, itens, categoria) |
-| 🥇 Gold | Tabelas prontas para dashboard: gasto mensal, gasto por categoria, evolução de preços |
-| ✅ Testes | Regras de qualidade (duplicidades, nulos, matemática) rodam ao final de cada execução |
+| 📱 **Captura** | Você fotografa o cupom e salva na pasta `Cupons` do Google Drive (pelo WhatsApp, pela câmera ou pelo app do Drive) |
+| 🔄 **Download** | Um job agendado de hora em hora baixa as fotos novas pela **API do Google Drive**, com uma conta de serviço. Fotos HEIC do iPhone são convertidas para JPEG |
+| 🥉 **Bronze** | O **Auto Loader** registra cada arquivo novo (binário + hash SHA-256) |
+| 🥈 **Silver** | `ai_parse_document` faz o OCR e `ai_query` estrutura o cupom num JSON validado por schema: cabeçalho, itens e categoria de cada item |
+| 🥇 **Gold** | Tabelas analíticas: gasto mensal, gasto por categoria e evolução de preços |
+| ✅ **Testes** | Regras de qualidade rodam ao final e bloqueiam o job se algo estiver inconsistente |
+| 📦 **Arquivamento** | As fotos lidas vão para `Cupons/Cupons_Lidos` no Drive e no Volume, renomeadas com a data da leitura e o status |
+| 📊 **Consumo** | Dashboard AI/BI publicado e espaço **Genie** para perguntas em português |
 
-### O que você consegue responder com os dados
-- Quanto gastei por mês? Em qual mercado? Qual meu ticket médio?
-- Qual a participação de **Hortifruti**, **Açougue**, **Limpeza**... no meu orçamento?
-- O **arroz 5 kg** que compro subiu quanto nos últimos meses? Em qual mercado está mais barato?
-- Quanto economizei em descontos?
+### Perguntas que o projeto responde
+- Quanto gastei por mês? Em qual mercado? Qual é o meu ticket médio?
+- Quanto pesam **Hortifruti**, **Açougue** e **Limpeza** no meu orçamento?
+- Quanto subiu o **arroz 5 kg** nos últimos meses, e em qual mercado ele está mais barato?
+- Quanto economizei com descontos?
+- O que comprei na última ida ao mercado?
 
 ---
 
-## 2. Arquitetura
+## 2. Funcionalidades
+
+- **Ingestão automática pelo Google Drive**, sem precisar de computador ligado (API do Drive + conta de serviço + Databricks Secrets).
+- **Fotos HEIC do iPhone**, detectadas pela assinatura do arquivo mesmo com extensão `.jpg` e convertidas na nuvem.
+- **OCR + LLM com Structured Outputs**: o modelo responde em JSON Schema `strict`, com `enum` de 10 categorias.
+- **Leitura multimodal**: o modelo recebe o texto do OCR **e** a imagem, e usa a imagem para corrigir colunas desalinhadas. Se o OCR falhar, ele lê só a imagem.
+- **Normalização de produtos** (`ARROZ T1 CAMIL 5KG` → `ARROZ BRANCO TIPO 1 5KG CAMIL`), que permite comparar preços entre meses e mercados.
+- **Validações de negócio**: chave de acesso com 44 dígitos, CNPJ, datas no formato DD/MM/AA, conferência da soma dos itens com o total (tolerância de R$ 0,05).
+- **Idempotência total**: reexecutar o job não duplica dados nem chama a IA de novo. Fotos repetidas com outro nome são detectadas pelo hash.
+- **Status de extração** (`OK`, `ILEGIVEL`, `ERRO_IA`...): uma foto ruim nunca trava o pipeline.
+- **Testes de qualidade** que falham o job, com regras bloqueantes e informativas.
+- **Arquivamento rastreável**: `2026-12-15_2157_OK_IMG_0001.jpg`, `..._ILEGIVEL_...`, `..._DUPLICADO_...`.
+- **Dashboard AI/BI** versionado e publicado pelo bundle.
+- **Espaço Genie** configurado com sinônimos, exemplos e instruções em português.
+- **Infraestrutura como código** com Databricks Asset Bundles.
+
+---
+
+## 3. Arquitetura
 
 ```mermaid
 flowchart LR
     subgraph Captura
-        A[📱 Foto do cupom<br/>WhatsApp] --> B[☁️ Google Drive<br/>pasta Cupons]
-        B -->|API do Google Drive<br/>conta de serviço| D
+        A[📱 Foto do cupom] --> B[☁️ Google Drive<br/>pasta Cupons]
     end
 
-    subgraph UC["Unity Catalog · cupons_fiscais_databricks"]
-        D[(📁 Volume<br/>landing.cupons_raw)]
-        D -->|Auto Loader<br/>binaryFile| E[(🥉 bronze.cupons_brutos)]
-        E -->|ai_parse_document<br/>+ ai_query| F[(🥈 silver.cupons_cabecalho)]
-        E --> G[(🥈 silver.cupons_itens)]
-        F --> H[(🥇 gold.gastos_mensais)]
-        G --> I[(🥇 gold.gastos_por_categoria)]
-        G --> J[(🥇 gold.evolucao_preco_produtos)]
+    subgraph DBX["Databricks Free Edition · Serverless"]
+        subgraph UC["Unity Catalog · cupons_fiscais_databricks"]
+            D[(📁 Volume<br/>landing.cupons_raw)]
+            D -->|Auto Loader<br/>binaryFile| E[(🥉 bronze.cupons_brutos)]
+            E -->|ai_parse_document<br/>+ ai_query| F[(🥈 silver.cupons_cabecalho)]
+            E --> G[(🥈 silver.cupons_itens)]
+            F & G --> V[[gold.vw_cupons_validos<br/>gold.vw_itens_validos]]
+            V --> H[(🥇 gastos_mensais)]
+            V --> I[(🥇 gastos_por_categoria)]
+            V --> J[(🥇 evolucao_preco_produtos)]
+        end
+        S[🔐 Secrets<br/>cupons_fiscais] -.-> D
     end
 
-    H & I & J --> K[📊 AI/BI Dashboard]
+    B -->|API do Drive<br/>conta de serviço| D
+    D -.->|arquiva lidos| B
+    H & I & J & V --> K[📊 Dashboard AI/BI]
+    H & I & J & V --> L[💬 Genie]
 ```
 
-### Orquestração (Databricks Job, Serverless)
+### Orquestração
 
 ```mermaid
 flowchart LR
     S[00 setup_unity_catalog] --> D[00b baixar_google_drive] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
 ```
 
-Um único job (`cupons_fiscais_pipeline`) executa as 7 tarefas em sequência, **agendado de hora em hora**. Cada tarefa é um notebook e
-todas rodam em **compute Serverless**: não há cluster para configurar.
+Um único job, `cupons_fiscais_pipeline`, executa as 7 tarefas em sequência:
+- O agendamento padrão é **de hora em hora** (fuso America/Sao_Paulo), e o job aceita apenas uma execução por vez (`max_concurrent_runs: 1`).
+- Cada tarefa é um notebook e roda em **compute Serverless**, então não há cluster para gerenciar.
+- O arquivamento só acontece se os testes de qualidade passarem.
 
 ---
 
-## 3. Tecnologias e decisões de projeto
+## 4. Stack e decisões de projeto
 
-| Tema | Escolha | Por quê |
+| Tema | Escolha | Motivo |
 |---|---|---|
-| Plataforma | Databricks **Free Edition** | Gratuito, com Unity Catalog, Serverless e AI Functions |
-| Compute | **Serverless** (notebooks como tasks de job) | O Free Edition não oferece clusters clássicos; sem `dbutils.fs.mount` nem `apt-get` |
-| Governança | **Unity Catalog**: catálogo, schemas, Managed Volumes | Permissões, linhagem e organização centralizadas |
+| Plataforma | Databricks **Free Edition** | Gratuito, com Unity Catalog, Serverless, AI Functions, AI/BI e Genie |
+| Compute | **Serverless** (notebooks como tasks de job) | O Free Edition não tem clusters clássicos; sem `dbutils.fs.mount` nem `apt-get` |
+| Governança | **Unity Catalog**: catálogo, schemas, Managed Volumes e Secrets | Permissões, linhagem e organização centralizadas |
 | Armazenamento | **Delta Lake** com *liquid clustering* (`CLUSTER BY file_hash`) | `MERGE` eficiente pela chave de idempotência |
-| Ingestão | **Auto Loader** (`cloudFiles`, formato `binaryFile`) com `trigger(availableNow=True)` | Leitura incremental com checkpoint; o modo `availableNow` é o suportado em Serverless |
-| OCR | `ai_parse_document` | Função nativa, sem chave de API, lê imagem e PDF |
-| Estruturação | `ai_query` com **Structured Outputs** (`responseFormat` = `json_schema`, `strict`) | O modelo é obrigado a seguir o schema, inclusive o `enum` de categorias |
-| Modelo | `system.ai.llama-4-maverick` (configurável) | Disponível no Free Edition e **multimodal**, o que permite o fallback lendo a imagem diretamente |
-| Deploy | **Databricks Asset Bundles** (`databricks.yml`) | Infraestrutura como código, versionada no Git |
-| Integração com o Drive | **API do Google Drive** chamada pelo próprio job, com **conta de serviço** e chave no **Databricks Secrets** | Roda 100% na nuvem (sem PC ligado). O conector nativo (Lakeflow Connect) normalmente não existe no Free Edition |
+| Ingestão | **Auto Loader** (`cloudFiles`, `binaryFile`) com `trigger(availableNow=True)` | Leitura incremental com checkpoint; `availableNow` é o modo suportado em Serverless |
+| Integração com o Drive | **Google Drive API v3** chamada pelo próprio job (`google-auth`) | Roda sem computador ligado; o conector nativo (Lakeflow Connect) normalmente não está disponível no Free Edition |
+| OCR | `ai_parse_document` (v2.0) | Função nativa, sem chave de API, lê imagem e PDF |
+| Estruturação | `ai_query` com `responseFormat` = `json_schema` (`strict`) | O modelo é obrigado a seguir o schema, inclusive o `enum` de categorias |
+| Modelo | `system.ai.llama-4-maverick` (configurável) | Disponível no Free Edition e **multimodal** |
+| Consumo | **AI/BI Dashboards** + **Genie** | BI e perguntas em linguagem natural nativos, sobre as mesmas tabelas Gold |
+| Deploy | **Databricks Asset Bundles** (`databricks.yml`) | Job, agendamento e dashboard como código, versionados no Git |
 
 ### Nome do catálogo
-O catálogo se chama `cupons_fiscais_databricks`, igual ao repositório. Por usar apenas letras e `_`, ele
-pode ser escrito em SQL sem crases:
-
-```sql
-SELECT * FROM cupons_fiscais_databricks.gold.gastos_mensais;
-```
-
-Os notebooks ainda assim montam os nomes com crases (`USE CATALOG IDENTIFIER('`' || :catalog || '`')` no SQL e
-a função `fq(schema, tabela)` no PySpark), o que permite usar qualquer nome no parâmetro `catalog`.
-Caminhos de Volume: `/Volumes/cupons_fiscais_databricks/landing/cupons_raw`.
+O catálogo padrão é `cupons_fiscais_databricks`. Os notebooks montam os nomes de objetos com crases
+(`IDENTIFIER('`' || :catalog || '`')` no SQL e `fq(schema, tabela)` no PySpark). Assim, o parâmetro `catalog`
+aceita qualquer nome, inclusive `workspace` em contas que não podem criar catálogos.
 
 ---
 
-## 4. Estrutura do repositório
+## 5. Estrutura do repositório
 
 ```text
 cupons_fiscais_databricks/
-├── README.md                           # Este documento
-├── databricks.yml                      # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
-├── genie/
-│   ├── gerar_genie_space.py            # Gera a configuração do espaço Genie
-│   └── financas_cupons.genie.json      # serialized_space (fontes, sinônimos, exemplos, instruções)
-├── dashboards/
-│   └── financas_cupons.lvdash.json     # Dashboard AI/BI (Visão geral, Inflação pessoal, Filtros)
-├── .gitignore                          # Ignora .databricks/ e QUALQUER imagem/PDF (dados pessoais)
+├── README.md                            # Este documento
+├── databricks.yml                       # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
+├── .gitignore                           # Bloqueia imagens/PDF (dados pessoais), *.json (chaves) e .databricks/
 ├── src/
-│   ├── 00_setup_unity_catalog.sql      # Catálogo, schemas, volumes e tabelas Bronze/Silver
-│   ├── 00b_baixar_google_drive.py      # Google Drive (API, conta de serviço) → Volume; converte HEIC
-│   ├── gdrive_utils.py                 # Funções da API do Google Drive (listar, baixar, mover, HEIC)
-│   ├── 01_ingestao_gdrive_bronze.py    # Auto Loader binaryFile → bronze.cupons_brutos (MERGE por hash)
-│   ├── 02_extracao_ia_silver.py        # OCR + IA + validação → silver.cupons_cabecalho / cupons_itens
-│   ├── 03_modelagem_analitica_gold.sql # Views base + 3 tabelas Gold
-│   └── 04_arquivar_lidos.py            # Move os arquivos lidos para landing/cupons_raw/Cupons_Lidos
-└── tests/
-    └── test_data_quality.sql           # Regras de qualidade (bloqueantes e informativas)
+│   ├── 00_setup_unity_catalog.sql       # Catálogo, schemas, volumes e tabelas (idempotente)
+│   ├── 00b_baixar_google_drive.py       # Google Drive (API) → Volume; converte HEIC; controle por ID do Drive
+│   ├── gdrive_utils.py                  # Biblioteca: sessão, listar, baixar, mover/renomear, HEIC → JPEG
+│   ├── 01_ingestao_gdrive_bronze.py     # Auto Loader binaryFile → bronze.cupons_brutos (MERGE por hash)
+│   ├── 02_extracao_ia_silver.py         # OCR + IA + validação → silver.cupons_cabecalho / cupons_itens
+│   ├── 03_modelagem_analitica_gold.sql  # Views base + 3 tabelas Gold
+│   └── 04_arquivar_lidos.py             # Move os lidos para Cupons_Lidos no Volume e no Drive
+├── tests/
+│   └── test_data_quality.sql            # Regras de qualidade (bloqueantes e informativas)
+├── dashboards/
+│   ├── gerar_dashboard.py               # Gera o JSON do dashboard (opcionalmente ligado ao Genie)
+│   └── financas_cupons.lvdash.json      # Dashboard AI/BI implantado pelo bundle
+└── genie/
+    ├── gerar_genie_space.py             # Gera a configuração do espaço Genie para um catálogo
+    └── financas_cupons.genie.json       # serialized_space: fontes, sinônimos, exemplos, instruções
 ```
 
-Os arquivos de `src/` e `tests/` estão no **formato fonte de notebook** do Databricks (cabeçalho
-`# Databricks notebook source` / `-- Databricks notebook source` e separadores `COMMAND ----------`).
-Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e importáveis pela UI.
+Os arquivos de `src/` e `tests/` estão no **formato fonte de notebook** do Databricks: cabeçalho
+`# Databricks notebook source` ou `-- Databricks notebook source`, e separadores `COMMAND ----------`.
+Assim, eles são legíveis no Git, rodam como tasks de job e podem ser importados pela UI.
 
 ---
 
-## 5. Modelo de dados (dicionário)
+## 6. Modelo de dados
 
-### Objetos criados
+### Objetos do Unity Catalog
 
 | Schema | Objeto | Tipo | Descrição |
 |---|---|---|---|
-| `landing` | `cupons_raw` | Managed Volume | Raiz: fotos `.jpg/.jpeg/.png` e `.pdf` **ainda não lidas**. Subpasta `Cupons_Lidos/`: arquivos já processados, renomeados `<data>_<STATUS>_<nome>` |
+| `landing` | `cupons_raw` | Managed Volume | Raiz: arquivos `.jpg/.jpeg/.png/.pdf` **ainda não lidos**. Subpasta `Cupons_Lidos/`: arquivos já processados |
+| `landing` | `gdrive_arquivos` | Tabela Delta | Controle do Drive: cada arquivo (pelo ID do Drive) é baixado uma única vez; registra quando e como foi arquivado |
 | `bronze` | `checkpoints` | Managed Volume | Checkpoint do Auto Loader |
 | `bronze` | `cupons_brutos` | Tabela Delta | Binário + metadados + hash |
-| `silver` | `cupons_cabecalho` | Tabela Delta | 1 linha por arquivo processado (inclusive com erro) |
-| `silver` | `cupons_itens` | Tabela Delta | Itens dos cupons OK |
-| `landing` | `gdrive_arquivos` | Tabela Delta | Controle do Drive: cada arquivo (pelo ID) baixado uma única vez, e quando/como foi movido para `Cupons_Lidos` |
+| `silver` | `cupons_cabecalho` | Tabela Delta | Uma linha por arquivo processado, **inclusive com erro** |
+| `silver` | `cupons_itens` | Tabela Delta | Itens dos cupons |
 | `silver` | `stg_extracao_parse`, `stg_extracao_ia` | Tabelas Delta | Staging da última execução (auditoria/depuração) |
-| `gold` | `vw_cupons_validos`, `vw_itens_validos` | Views | Base deduplicada para as tabelas Gold |
-| `gold` | `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos` | Tabelas Delta | Consumo em dashboards |
+| `gold` | `vw_cupons_validos`, `vw_itens_validos` | Views | Base deduplicada para Gold, dashboard e Genie |
+| `gold` | `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos` | Tabelas Delta | Consumo analítico |
 
 ### `bronze.cupons_brutos`
 | Coluna | Tipo | Descrição |
 |---|---|---|
 | `file_hash` | STRING | **Chave.** SHA-256 do conteúdo binário |
-| `file_path` | STRING | Caminho completo no Volume |
-| `file_name` | STRING | Nome do arquivo |
+| `file_path` | STRING | Caminho atual no Volume (atualizado quando o arquivo é arquivado) |
+| `file_name` | STRING | Nome original do arquivo |
 | `modification_time` | TIMESTAMP | Data de modificação do arquivo |
 | `file_size` | BIGINT | Tamanho em bytes |
-| `content` | BINARY | Conteúdo da imagem/PDF |
+| `content` | BINARY | Conteúdo da imagem ou PDF |
 | `ingested_at` | TIMESTAMP | Momento da ingestão |
 
 ### `silver.cupons_cabecalho`
@@ -184,8 +227,8 @@ Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e im
 | `file_path`, `file_name` | STRING | Origem |
 | `chave_acesso` | STRING | Chave NFC-e/SAT, **somente se tiver exatamente 44 dígitos** |
 | `cnpj_emitente` | STRING | CNPJ do emissor, só dígitos |
-| `nome_estabelecimento` | STRING | Razão social / nome fantasia |
-| `data_emissao` | TIMESTAMP | Data/hora de emissão |
+| `nome_estabelecimento` | STRING | Razão social ou nome fantasia |
+| `data_emissao` | TIMESTAMP | Data e hora de emissão |
 | `valor_subtotal` | DECIMAL(12,2) | Subtotal antes dos descontos |
 | `valor_desconto` | DECIMAL(12,2) | Descontos (0 quando não houver, em cupons OK) |
 | `valor_total` | DECIMAL(12,2) | Valor pago |
@@ -193,7 +236,7 @@ Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e im
 | `qtd_itens` | INT | Quantidade de itens extraídos |
 | `soma_itens` | DECIMAL(12,2) | Soma de `valor_total_item` |
 | `flag_divergencia_valor` | BOOLEAN | `true` se `abs(soma_itens − desconto − total) > 0,05` |
-| `metodo_extracao` | STRING | `TEXTO+IMAGEM` (OCR + foto), `TEXTO` (PDF), `IMAGEM` (só a foto) ou `NENHUM` |
+| `metodo_extracao` | STRING | `TEXTO+IMAGEM`, `TEXTO`, `IMAGEM` ou `NENHUM` |
 | `status_extracao` | STRING | `OK`, `ILEGIVEL`, `ERRO_PARSE`, `ERRO_IA`, `JSON_INVALIDO` |
 | `mensagem_erro` | STRING | Detalhe da falha |
 | `modelo_ia` | STRING | Endpoint usado |
@@ -209,16 +252,27 @@ Assim, são ao mesmo tempo legíveis no Git, executáveis como tasks de job e im
 | `codigo_produto` | STRING | EAN ou código interno |
 | `descricao_produto` | STRING | Texto exatamente como impresso (`ARROZ T1 CAMIL 5KG`) |
 | `descricao_normalizada` | STRING | Nome padronizado pela IA (`ARROZ BRANCO TIPO 1 5KG CAMIL`) |
-| `quantidade` | DECIMAL(12,3) | Quantidade (aceita fração: `0,450 KG`) |
+| `quantidade` | DECIMAL(12,3) | Quantidade; aceita fração (`0,450 KG`) |
 | `unidade` | STRING | `UN`, `KG`, `LT`, `ML`, `G`, `PC`, `CX`, `PCT`, `DZ`... |
 | `valor_unitario` | DECIMAL(12,3) | Preço unitário |
 | `valor_total_item` | DECIMAL(12,2) | Valor da linha (antes de descontos) |
-| `categoria_ia` | STRING | Uma das 10 categorias (ver [seção 7](#7-a-extração-com-ia)) |
+| `categoria_ia` | STRING | Uma das 10 categorias ([seção 8](#8-extração-com-ia)) |
 | `processado_em` | TIMESTAMP | Momento do processamento |
+
+### `landing.gdrive_arquivos`
+| Coluna | Descrição |
+|---|---|
+| `drive_file_id` | **Chave.** ID do arquivo no Google Drive |
+| `drive_nome` | Nome original no Drive |
+| `nome_volume` | Nome gravado no Volume (ganha o sufixo `(gd-xxxxxx)` se o nome já existir; `.heic` vira `.jpg`) |
+| `convertido_heic` | Se o arquivo foi convertido de HEIC para JPEG |
+| `baixado_em` | Momento do download |
+| `movido_no_drive_em`, `nome_lido_drive` | Quando e com que nome foi movido para `Cupons/Cupons_Lidos` |
 
 ### Relacionamentos
 ```mermaid
 erDiagram
+    GDRIVE_ARQUIVOS ||--o| CUPONS_BRUTOS : "nome_volume ~ file_name"
     CUPONS_BRUTOS ||--o| CUPONS_CABECALHO : "file_hash"
     CUPONS_CABECALHO ||--o{ CUPONS_ITENS : "file_hash"
     CUPONS_BRUTOS {
@@ -241,118 +295,121 @@ erDiagram
 
 ---
 
-## 6. Etapas do pipeline em detalhe
+## 7. Etapas do pipeline
 
 ### 00 · `src/00_setup_unity_catalog.sql`
-- Cria o catálogo com `CREATE CATALOG IF NOT EXISTS`. O nome vem do parâmetro `catalog`; se o workspace
-  não permitir criar catálogos, use `workspace`.
-- Cria os schemas `landing`, `bronze`, `silver` e `gold`.
-- Cria os volumes `landing.cupons_raw` e `bronze.checkpoints`.
-- Cria as tabelas Bronze e Silver com **schema explícito**, comentários em cada coluna e `CLUSTER BY (file_hash)`.
-- Tudo é `IF NOT EXISTS`: a tarefa roda em toda execução do job sem efeito colateral.
+- `CREATE CATALOG IF NOT EXISTS` com o nome do parâmetro `catalog`.
+- Cria os schemas `landing`, `bronze`, `silver` e `gold`; os volumes `landing.cupons_raw` e `bronze.checkpoints`; e as tabelas com **schema explícito**, comentários por coluna e `CLUSTER BY (file_hash)`.
+- Tudo é `IF NOT EXISTS`, então a tarefa pode rodar em toda execução sem efeito colateral.
 
 ### 00b · `src/00b_baixar_google_drive.py`
-1. Lê a chave da conta de serviço do **Databricks Secrets** (`cupons_fiscais/gdrive_service_account`). Se não
-   existir, a etapa é ignorada (o pipeline continua funcionando com upload manual no Volume).
-2. Localiza a pasta `Cupons` (parâmetro `gdrive_pasta`, ou o ID em `gdrive_pasta_id`) e lista **só a raiz**:
-   a subpasta `Cupons_Lidos` fica de fora.
-3. Ignora arquivos cujo **ID do Drive** já está em `landing.gdrive_arquivos` (baixados antes).
-4. Baixa cada arquivo novo para `landing/cupons_raw`. Fotos **HEIC** (detectadas pela assinatura, mesmo com
-   extensão `.jpg`) são convertidas para JPEG. Se o nome já tiver sido usado por outro arquivo, ganha um sufixo
-   `(gd-<id>)`, para o Auto Loader não confundir com o arquivo antigo.
-5. Registra o download em `landing.gdrive_arquivos`.
-
-Requer acesso à internet a partir do serverless (`googleapis.com`) e ao PyPI (`google-auth`, `pillow-heif`),
-ambos disponíveis no Free Edition.
+1. Lê a chave da conta de serviço do **Databricks Secrets** (`cupons_fiscais/gdrive_service_account`).
+   Se o segredo não existir, a etapa é ignorada e o pipeline funciona com upload manual no Volume.
+2. Localiza a pasta `Cupons` (parâmetro `gdrive_pasta`, ou o ID em `gdrive_pasta_id`) e lista **só a raiz**,
+   sem a subpasta `Cupons_Lidos`.
+3. Ignora os IDs do Drive que já estão em `landing.gdrive_arquivos`.
+4. Baixa cada arquivo novo. Fotos HEIC, detectadas pelos *magic bytes*, são convertidas para JPEG com
+   `pillow-heif`. Se o nome colidir com um arquivo do Volume, da Bronze ou do controle, ele ganha o sufixo
+   `(gd-<id>)`.
+5. Grava o arquivo no Volume e registra o download na tabela de controle (`MERGE`).
 
 ### 01 · `src/01_ingestao_gdrive_bronze.py`
-1. **Leitura:** `spark.readStream.format("cloudFiles").option("cloudFiles.format", "binaryFile")` sobre
-   o Volume, com `recursiveFileLookup` para aceitar subpastas.
-2. **Filtro de extensões** sem diferenciar maiúsculas/minúsculas, por regex sobre `lower(path)`:
-   `\.(jpe?g|png|pdf)$`. Assim, `IMG_001.JPG` também entra.
-3. **Hash:** `sha2(content, 256)` vira o `file_hash`.
-4. **Escrita:** `foreachBatch` → deduplica dentro do lote (`row_number` por hash) → `MERGE ... WHEN NOT MATCHED THEN INSERT`.
-5. **Gatilho:** `trigger(availableNow=True)`: processa tudo o que é novo e encerra (modelo exigido no Serverless).
+1. `readStream.format("cloudFiles")` com `cloudFiles.format = binaryFile` e leitura recursiva do Volume.
+2. **Filtros:**
+   - extensão `\.(jpe?g|png|pdf)$` sobre `lower(path)`, então `IMG.JPG` também entra;
+   - exclui a subpasta `/Cupons_Lidos/`.
+3. `file_hash = sha2(content, 256)`.
+4. `foreachBatch` → deduplicação no lote (`row_number` por hash) → `MERGE ... WHEN NOT MATCHED THEN INSERT *`.
+5. `trigger(availableNow=True)`: processa tudo o que é novo e encerra.
 
 ### 02 · `src/02_extracao_ia_silver.py`
-1. **Pendentes:** `bronze LEFT ANTI JOIN silver.cupons_cabecalho` pelo `file_hash`, limitado a `max_cupons`
-   e ordenado por `ingested_at`. Se `reprocessar_erros=true`, os status `ERRO_IA`/`JSON_INVALIDO` também
-   entram.
-2. **OCR:** `ai_parse_document(content, map('version','2.0','descriptionElementTypes',''))`. O texto de
-   todos os elementos é concatenado e eventuais `error_status` são guardados. O resultado vai para
-   `stg_extracao_parse` (Delta).
-3. **IA:** três caminhos mutuamente exclusivos, gravados em `stg_extracao_ia`:
-   - **TEXTO+IMAGEM:** foto com OCR ≥ 50 caracteres → `ai_query(modelo, prompt + texto, files => content, responseFormat => ...)`. O modelo recebe o texto **e** a foto, e usa a imagem para corrigir colunas desalinhadas pelo OCR.
-   - **TEXTO:** PDF com texto → só o texto vai para o modelo.
-   - **IMAGEM:** OCR vazio/curto numa foto → `ai_query(modelo, prompt, files => content, ...)` (multimodal).
-   - **NENHUM:** PDF sem texto → não chama a IA.
-4. **Validação e tipagem** (`from_json` com o mesmo schema em DDL):
+1. **Pendentes:** `bronze LEFT ANTI JOIN silver.cupons_cabecalho` por `file_hash`, ordenado por `ingested_at` e
+   limitado a `max_cupons`. Com `reprocessar_erros=true`, os status `ERRO_IA` e `JSON_INVALIDO` também entram.
+2. **OCR:** `ai_parse_document(content, map('version','2.0','descriptionElementTypes',''))`. O texto dos
+   elementos é concatenado e materializado em `stg_extracao_parse`.
+3. **IA:** quatro caminhos mutuamente exclusivos, materializados em `stg_extracao_ia`:
+
+   | Caminho | Quando | Entrada do modelo |
+   |---|---|---|
+   | `TEXTO+IMAGEM` | Foto com OCR ≥ 50 caracteres | Prompt + texto do OCR + imagem (`files => content`) |
+   | `TEXTO` | PDF com texto | Prompt + texto |
+   | `IMAGEM` | Foto com OCR vazio ou curto | Prompt + imagem (multimodal) |
+   | `NENHUM` | PDF sem texto | Não chama a IA |
+
+4. **Validação e tipagem** (`from_json` com o mesmo schema):
    - chave de acesso: só dígitos, exatamente 44;
    - CNPJ: só dígitos;
-   - data: tentativa em vários formatos (`yyyy-MM-dd HH:mm:ss`, ISO, `dd/MM/yyyy`...) e **descartada se for anterior a 2015 ou futura** (evita um cupom cair num mês errado da Gold);
-   - valores: `DECIMAL` arredondado; categoria fora da lista vira `Outros`;
-   - itens: `posexplode`, que gera o `numero_item`.
-5. **Status e qualidade:** cálculo de `status_extracao`, `mensagem_erro` e `flag_divergencia_valor`.
-6. **Gravação idempotente:** ver a [seção 8](#8-idempotência-por-que-nada-duplica).
+   - data: vários formatos aceitos, **descartada se for anterior a 2015 ou mais de 1 dia no futuro**;
+   - valores em `DECIMAL`; categoria fora da lista vira `Outros`;
+   - `posexplode` gera o `numero_item`.
+5. **Status e qualidade:** `status_extracao`, `mensagem_erro` e `flag_divergencia_valor`.
+6. **Gravação idempotente:** itens primeiro (`MERGE` + remoção de órfãos), cabeçalho por último
+   ([seção 9](#9-idempotência)).
+
+O nome do modelo é validado por regex e interpolado como literal no SQL, porque o `ai_query` exige um
+endpoint *foldable*.
 
 ### 03 · `src/03_modelagem_analitica_gold.sql`
 Cria as views base (deduplicação por chave de acesso) e recria as três tabelas Gold com
-`CREATE OR REPLACE TABLE`. Detalhes na [seção 11](#11-camada-gold-e-dashboards).
-
-### 04 · `src/04_arquivar_lidos.py`
-Última tarefa do job (só roda se os testes passarem). Move os arquivos lidos para `Cupons_Lidos` **no Volume e
-no Google Drive**, com o mesmo padrão de nome nos dois lados:
-
-```
-/Volumes/cupons_fiscais_databricks/landing/cupons_raw/
-├── (fotos ainda não lidas)
-└── Cupons_Lidos/
-    ├── 2026-12-15_2130_OK_PHOTO-2026-12-13-19-45-28 (1).jpg
-    └── 2026-12-15_2157_OK_IMG_0515.jpg
-```
-
-| Situação do arquivo na raiz | Ação |
-|---|---|
-| Na Bronze e com status na Silver | Move como `<data da leitura>_<STATUS>_<nome>` e atualiza `file_path` na Bronze/Silver |
-| Mesmo conteúdo (hash) de um arquivo já ingerido com outro nome | Move como `<agora>_DUPLICADO_<nome>` |
-| Ainda não ingerido ou sem extração (ex.: além de `max_cupons`) | Permanece na raiz |
-
-A ingestão Bronze ignora a subpasta `Cupons_Lidos` (filtro no Auto Loader), então nada é reprocessado.
-
-No **Google Drive**, para cada arquivo de `landing.gdrive_arquivos` ainda não movido, a etapa usa o mesmo
-prefixo (`<data>_<STATUS>` ou `<data>_DUPLICADO`) e move o arquivo de `Cupons` para `Cupons/Cupons_Lidos`.
-Falhas de movimentação são refeitas na execução seguinte; arquivos apagados manualmente no Drive são marcados
-como `NAO_ENCONTRADO_NO_DRIVE`.
+`CREATE OR REPLACE TABLE` ([seção 12](#12-camada-gold)).
 
 ### Testes · `tests/test_data_quality.sql`
-Executa as regras de qualidade e **falha o job** (`raise_error`) se alguma regra bloqueante for violada.
-Detalhes na [seção 10](#10-qualidade-de-dados).
+Executa as regras de qualidade e **falha o job** com `raise_error` se alguma regra bloqueante for violada
+([seção 11](#11-qualidade-de-dados)).
+
+### 04 · `src/04_arquivar_lidos.py`
+Última tarefa do job, que só roda se os testes passarem.
+
+**No Volume:** cada arquivo da raiz tem o hash calculado e cruzado com a Bronze e a Silver.
+
+| Situação do arquivo | Ação |
+|---|---|
+| Na Bronze e com status na Silver | Move para `Cupons_Lidos/<aaaa-mm-dd_hhmm>_<STATUS>_<nome>` e atualiza `file_path` na Bronze e na Silver |
+| Mesmo conteúdo de um arquivo já ingerido com outro nome | Move como `<aaaa-mm-dd_hhmm>_DUPLICADO_<nome>` |
+| Ainda não ingerido ou sem extração (ex.: além de `max_cupons`) | Permanece na raiz e entra na próxima execução |
+
+**No Google Drive:** cada arquivo de `landing.gdrive_arquivos` ainda não movido recebe o mesmo prefixo e vai de
+`Cupons` para `Cupons/Cupons_Lidos` (a subpasta é criada se não existir). Quando o Drive falha, a próxima
+execução tenta de novo. Arquivos apagados manualmente no Drive ficam marcados como `NAO_ENCONTRADO_NO_DRIVE`.
+
+```
+Google Drive                               Volume landing/cupons_raw
+Cupons/                                    cupons_raw/
+├── (fotos ainda não lidas)                ├── (fotos ainda não lidas)
+└── Cupons_Lidos/                          └── Cupons_Lidos/
+    ├── 2026-12-15_2157_OK_IMG_0001.jpg        ├── 2026-12-15_2157_OK_IMG_0001.jpg
+    └── 2026-12-15_2157_ILEGIVEL_foto.jpg      └── 2026-12-15_2157_ILEGIVEL_foto.jpg
+```
 
 ---
 
-## 7. A extração com IA
+## 8. Extração com IA
 
 ### Por que duas funções?
-- **`ai_parse_document`** é especializada em ler documentos (layout, tabelas, OCR). Devolve texto fiel.
-- **`ai_query`** com um LLM interpreta esse texto: entende que `2 UN x 8,49` é quantidade × preço, que a
-  vírgula é decimal, que `FEIJAO CAR KICALDO` é "feijão carioca Kicaldo" e qual a categoria.
+- **`ai_parse_document`** é especializada em documentos (layout, tabelas, OCR) e devolve o texto fiel.
+- **`ai_query`** com um LLM interpreta o texto. Ele entende que `2 UN x 8,49` é quantidade × preço, que a
+  vírgula é decimal, que `FEIJAO CAR KICALDO` é "feijão carioca Kicaldo" e qual é a categoria.
+
+Nas fotos, o modelo recebe também a imagem. Isso resolve o problema mais comum do OCR em cupons térmicos:
+colunas de quantidade, preço e total desalinhadas.
 
 ### Structured Outputs
-O `responseFormat` usa `{"type": "json_schema", "strict": true, ...}`. Com isso o modelo **não consegue**
-devolver campos extras, omitir campos obrigatórios ou inventar categorias:
+O `responseFormat` usa `{"type": "json_schema", "strict": true, ...}`. Assim, o modelo **não consegue**
+devolver campos extras, omitir campos obrigatórios ou inventar categorias. Os campos que podem faltar no
+cupom usam tipos anuláveis (`["string","null"]`). Exemplo de resposta:
 
 ```json
 {
   "legivel": true,
   "chave_acesso": "35261212345678000190650010001234561000123456",
   "cnpj_emitente": "12.345.678/0001-90",
-  "nome_estabelecimento": "SUPERMERCADO BOM PRECO LTDA",
+  "nome_estabelecimento": "SUPERMERCADO EXEMPLO LTDA",
   "data_emissao": "2026-12-03 18:42:15",
   "valor_subtotal": 119.80, "valor_desconto": 2.00, "valor_total": 117.80,
   "forma_pagamento": "PIX",
   "itens": [
     {
-      "codigo_produto": "7896006716112",
+      "codigo_produto": "7890000000000",
       "descricao_produto": "ARROZ T1 CAMIL 5KG",
       "descricao_normalizada": "ARROZ BRANCO TIPO 1 5KG CAMIL",
       "quantidade": 1, "unidade": "UN", "valor_unitario": 27.90, "valor_total_item": 27.90,
@@ -362,62 +419,52 @@ devolver campos extras, omitir campos obrigatórios ou inventar categorias:
 }
 ```
 
-Os campos que podem faltar no cupom usam `"type": ["string", "null"]` / `["number", "null"]`.
-O prompt orienta o modelo a **nunca inventar** valores.
-
 ### Categorias (`enum`)
 `Alimentação/Mercado` · `Padaria` · `Hortifruti` · `Açougue` · `Bebidas` · `Limpeza` ·
 `Higiene/Farmácia` · `Combustível` · `Restaurante/Lanche` · `Outros`
 
-### Regras do prompt (resumo)
-- Vírgula decimal no cupom → número JSON com ponto.
-- **Datas em DD/MM/AA**: `13/12/26` é 13/12/2026, nunca 2013. Preferir a data completa do rodapé (autorização da NFC-e).
+### Regras do prompt
+- Vírgula decimal no cupom vira número JSON com ponto.
+- **Datas em DD/MM/AA**: `13/12/26` é 13/12/2026, nunca 2013. Dar preferência à data completa do rodapé (autorização da NFC-e).
 - Linhas `DESCONTO -x% R$ -0,40` abaixo de um produto **não são itens**: o valor vai para `valor_desconto`.
-- Conferir a contagem com a linha "Qtde. total de itens" impressa no cupom.
-- Padrão de linha de item: `Nº CÓDIGO DESCRIÇÃO QTD UN x VL.UNIT VL.TOTAL`. Todos os itens, na ordem;
-  itens cancelados ficam de fora.
-- `valor_total_item` é o valor impresso na linha; descontos vão somados em `valor_desconto`.
-- `descricao_normalizada` em maiúsculas, sem acento, no padrão **TIPO + VARIANTE + TAMANHO + MARCA**, sempre
-  igual para o mesmo produto. É o que permite comparar preços entre meses e mercados.
-- Conteúdo que não é cupom ou está ilegível → `legivel=false`.
-
-### Fallback multimodal
-Cupons térmicos desbotam e fotos noturnas saem escuras. Quando o OCR devolve menos de 50 caracteres, a
-**própria imagem** é enviada ao modelo multimodal (`files => content`), que tenta ler diretamente. Se nem
-assim der, o cupom é marcado `ILEGIVEL`.
+- Uma entrada por linha impressa, na ordem, sem os itens cancelados. A contagem deve bater com a linha "Qtde. total de itens".
+- `descricao_normalizada` em MAIÚSCULAS, sem acento, no padrão **TIPO + VARIANTE + TAMANHO + MARCA**, sempre igual para o mesmo produto.
+- Nunca inventar valores. Se o conteúdo não for um cupom ou estiver ilegível, responder `legivel=false`.
+- Temperatura 0, para respostas determinísticas.
 
 ### Custo controlado
-Cada chamada de IA é cobrada por token. As respostas são **materializadas em tabelas Delta de staging**
-antes de qualquer transformação. O modelo é chamado **uma única vez por arquivo** e nunca mais (os
-resultados ficam na Silver).
+As respostas são **materializadas em tabelas Delta de staging** antes de qualquer transformação, porque no
+Serverless não há cache. O modelo é chamado **uma única vez por arquivo**, e o resultado fica na Silver.
 
 ---
 
-## 8. Idempotência: por que nada duplica
+## 9. Idempotência
 
-O pipeline pode rodar 1 ou 100 vezes por dia: o resultado é o mesmo.
+O pipeline pode rodar 1 ou 100 vezes por dia e o resultado é sempre o mesmo.
 
 | Onde | Mecanismo | Protege contra |
 |---|---|---|
+| Drive → Volume | Tabela de controle por **ID do Drive** | Baixar o mesmo arquivo de novo |
 | Volume → Bronze | **Checkpoint do Auto Loader** | Reler o mesmo arquivo |
 | Volume → Bronze | **`MERGE ON file_hash`** | A mesma foto enviada de novo com **outro nome** |
 | Bronze → Silver | **`LEFT ANTI JOIN` por `file_hash`** | Chamar a IA de novo para algo já processado |
-| Silver (itens) | **`MERGE ON (file_hash, numero_item)`** + remoção de itens órfãos | Itens duplicados ao reprocessar |
+| Silver (itens) | **`MERGE ON (file_hash, numero_item)`** + remoção de órfãos | Itens duplicados ao reprocessar |
 | Silver (cabeçalho) | **`MERGE ON file_hash`**, gravado **por último** | Execução interrompida no meio |
-| Gold | Views com **`QUALIFY row_number()` por `chave_acesso`** | O **mesmo cupom fotografado duas vezes** (fotos diferentes, hashes diferentes) |
+| Gold | Views com **`QUALIFY row_number()` por `coalesce(chave_acesso, file_hash)`** | O **mesmo cupom fotografado duas vezes** (fotos diferentes) |
+| Arquivamento | Repetido na execução seguinte até conseguir | Falhas transitórias da API do Drive |
 
-**Por que o cabeçalho é gravado por último?** Ele funciona como o "marcador de concluído". Se o job cair
-depois de gravar os itens e antes do cabeçalho, o arquivo continua pendente (o anti-join não o encontra) e é
-refeito por inteiro na próxima execução, sem duplicar nada, porque os itens usam `MERGE`.
+**Por que o cabeçalho é gravado por último?** Ele funciona como marcador de "concluído". Se o job cair entre
+a gravação dos itens e a do cabeçalho, o arquivo continua pendente e é refeito por inteiro. Como os itens
+usam `MERGE`, nada é duplicado.
 
 ---
 
-## 9. Tratamento de erros e status de extração
+## 10. Tratamento de erros
 
 Todo arquivo processado **sempre** ganha uma linha em `silver.cupons_cabecalho`, mesmo quando dá errado.
-Por isso uma foto ruim nunca trava o pipeline e nunca é reprocessada sem fim.
+Por isso uma foto ruim nunca trava o pipeline e nunca é reprocessada indefinidamente.
 
-| Status | Quando acontece | Volta a ser processado? |
+| Status | Quando acontece | Reprocessa? |
 |---|---|---|
 | `OK` | Cupom extraído com sucesso | — |
 | `ILEGIVEL` | A IA respondeu `legivel=false`, ou não há itens nem total | Não. Envie uma nova foto |
@@ -425,21 +472,21 @@ Por isso uma foto ruim nunca trava o pipeline e nunca é reprocessada sem fim.
 | `ERRO_IA` | A chamada ao modelo falhou (cota, timeout, endpoint) | Sim, com `reprocessar_erros=true` |
 | `JSON_INVALIDO` | A resposta não pôde ser convertida para o schema | Sim, com `reprocessar_erros=true` |
 
-`ai_query` é chamado com `failOnError => false`: uma falha numa linha vira `errorMessage` naquela linha,
-em vez de derrubar o lote inteiro.
+O `ai_query` roda com `failOnError => false`, e o resultado é um `STRUCT<result, errorMessage>`. Uma falha
+numa linha fica registrada só naquela linha e não derruba o lote.
 
 ---
 
-## 10. Qualidade de dados
+## 11. Qualidade de dados
 
 ### Na Silver
-`flag_divergencia_valor` = `true` quando a soma dos itens menos os descontos difere do `valor_total` em mais
-de **R$ 0,05**. Normalmente indica um item que a IA não leu.
+`flag_divergencia_valor = true` quando a soma dos itens menos os descontos difere do `valor_total` em mais de
+**R$ 0,05**. Isso normalmente indica um item que a IA não leu.
 
 ### No notebook de testes
 | Regra | Tipo |
 |---|---|
-| `file_hash` duplicado na Bronze e no cabeçalho | 🔴 bloqueante |
+| `file_hash` duplicado na Bronze ou no cabeçalho | 🔴 bloqueante |
 | `(file_hash, numero_item)` duplicado nos itens | 🔴 bloqueante |
 | Item sem cabeçalho OK (órfão) | 🔴 bloqueante |
 | Cabeçalho sem arquivo de origem na Bronze | 🔴 bloqueante |
@@ -453,25 +500,25 @@ de **R$ 0,05**. Normalmente indica um item que a IA não leu.
 | `quantidade × valor_unitario ≠ valor_total_item` (> R$ 0,05) | 🟡 informativo |
 | Cupons com `flag_divergencia_valor` | 🟡 informativo |
 
-As regras **bloqueantes** fazem o job falhar com uma mensagem listando as violações. As **informativas**
-aparecem só no relatório, porque cupons reais têm arredondamentos.
+As regras bloqueantes fazem o job falhar com a lista de violações, e nesse caso o arquivamento não acontece.
+As informativas aparecem só no relatório, porque cupons reais têm arredondamentos.
 
 ---
 
-## 11. Camada Gold e dashboards
+## 12. Camada Gold
 
 ### Views base
-- **`gold.vw_cupons_validos`:** cupons com `status_extracao = 'OK'` e data preenchida, deduplicados por
-  `coalesce(chave_acesso, file_hash)`. Acrescenta `cupom_id`, `estabelecimento` e `mes_referencia`.
-- **`gold.vw_itens_validos`:** itens desses cupons, com data, mês, estabelecimento e
-  `produto` (= `descricao_normalizada`).
+- **`gold.vw_cupons_validos`**: cupons `OK` com data, deduplicados por `coalesce(chave_acesso, file_hash)`.
+  Acrescenta `cupom_id`, `estabelecimento` e `mes_referencia`.
+- **`gold.vw_itens_validos`**: itens desses cupons, com data, mês, estabelecimento e
+  `produto` (= `coalesce(descricao_normalizada, upper(descricao_produto))`).
 
 ### `gold.gastos_mensais`
 | Coluna | Descrição |
 |---|---|
 | `ano`, `mes`, `mes_referencia` | Período |
 | `estabelecimento`, `cnpj_emitente` | Onde |
-| `total_gasto`, `total_descontos` | Quanto |
+| `total_gasto`, `total_descontos` | Quanto (valor pago, após descontos) |
 | `qtd_cupons`, `ticket_medio` | Frequência e média |
 | `cupons_com_divergencia` | Quantos cupons merecem conferência |
 
@@ -479,8 +526,8 @@ aparecem só no relatório, porque cupons reais têm arredondamentos.
 | Coluna | Descrição |
 |---|---|
 | `ano`, `mes`, `mes_referencia`, `categoria_ia` | Período e categoria |
-| `total_gasto`, `qtd_itens`, `qtd_cupons` | Métricas |
-| `percentual_participacao` | % da categoria no total do mês (`sum() over (partition by mes)`) |
+| `total_gasto`, `qtd_itens`, `qtd_cupons` | Métricas (soma dos itens, antes dos descontos do cupom) |
+| `percentual_participacao` | % da categoria no mês, de 0 a 100 |
 
 ### `gold.evolucao_preco_produtos`
 | Coluna | Descrição |
@@ -489,48 +536,9 @@ aparecem só no relatório, porque cupons reais têm arredondamentos.
 | `ano`, `mes`, `mes_referencia` | Quando |
 | `preco_minimo`, `preco_medio`, `preco_maximo` | Preço unitário no mês |
 | `qtd_compras`, `quantidade_total` | Volume comprado |
-| `preco_medio_anterior`, `variacao_percentual` | Comparação com a compra anterior no mesmo estabelecimento (`lag`) |
+| `preco_medio_anterior`, `variacao_percentual` | Comparação com a compra anterior no mesmo estabelecimento (`lag`), de 0 a 100 |
 
-### Dashboard AI/BI (incluído no projeto)
-O dashboard **"Finanças pessoais — cupons fiscais"** está versionado em
-`dashboards/financas_cupons.lvdash.json` e é implantado e publicado pelo bundle (`resources.dashboards` no
-`databricks.yml`), usando o *Serverless Starter Warehouse* e o schema `cupons_fiscais_databricks.gold`.
-Para abrir: *Dashboards* no menu do Databricks, ou o link exibido por `databricks bundle summary --profile DEFAULT`.
-
-| Página | Conteúdo | Fonte |
-|---|---|---|
-| **Visão geral** | KPIs (total gasto, economia em descontos, cupons lidos, ticket médio) | `gastos_mensais` |
-| | Gasto por mês (empilhado por estabelecimento) e "Onde mais gastei" | `gastos_mensais` |
-| | Gasto por categoria e participação das categorias no mês (100%) | `vw_itens_validos` |
-| | Tabelas de detalhe: categoria × mês (% do mês) e estabelecimento × mês (com "cupons a conferir" em destaque) | `gastos_por_categoria`, `gastos_mensais` |
-| **Inflação pessoal** | Filtros de produto e categoria, linha de preço médio por mês e estabelecimento | `evolucao_preco_produtos` |
-| | Tabela de preços (mín./médio/máx., anterior e variação: vermelho = subiu, verde = caiu) | `evolucao_preco_produtos` |
-| **Filtros** (globais) | Período (mês de referência) e estabelecimento, aplicados a todas as páginas | todas |
-
-O filtro de estabelecimento não se aplica à tabela `gastos_por_categoria`, que não tem essa coluna. Os gráficos de
-categoria usam `vw_itens_validos`, que tem, e por isso respondem ao filtro.
-
-Para alterar o dashboard, edite pela UI e exporte o JSON (*⋮ → Export*) para `dashboards/`, ou edite o arquivo e
-rode `databricks bundle deploy --profile DEFAULT`. O deploy sobrescreve a versão da UI.
-
-### Genie (perguntas em linguagem natural)
-O espaço Genie **"Finanças pessoais — cupons fiscais"** (id `01f1f8fad4411a379ee00dca01f4f12e`) responde perguntas em português sobre as
-tabelas Gold, por exemplo "Quanto gastei este mês?", "Em qual mercado eu mais gastei?", "Quais produtos ficaram
-mais caros?" ou "Quais itens comprei na última compra?". Para abrir: menu *Genie* do Databricks, ou o botão
-**Ask Genie** no dashboard.
-
-- Fontes: `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos`, `vw_cupons_validos` e `vw_itens_validos`.
-  Os cupons e os itens são ligados por `cupom_id`.
-- A configuração fica versionada em `genie/financas_cupons.genie.json` e é gerada por `genie/gerar_genie_space.py`,
-  que define descrições e sinônimos das colunas, colunas técnicas ocultas, SQLs de exemplo e instruções. Depois de
-  editar, aplique com:
-  ```bash
-  python genie/gerar_genie_space.py
-  python -c "import json;print(json.dumps({'serialized_space':open('genie/financas_cupons.genie.json',encoding='utf-8').read()}))" > /tmp/genie.json
-  databricks genie update-space 01f1f8fad4411a379ee00dca01f4f12e --json @/tmp/genie.json --profile DEFAULT
-  ```
-
-Exemplos de consultas:
+### Exemplos de consultas
 ```sql
 -- Top 10 produtos que mais subiram
 SELECT produto, estabelecimento, mes_referencia, preco_medio_anterior, preco_medio, variacao_percentual
@@ -548,117 +556,184 @@ ORDER BY produto, preco_medio;
 
 ---
 
-## 12. Guia de instalação em 5 passos
+## 13. Dashboard AI/BI
 
-Depois de configurado, **nada depende do seu computador**: o celular salva a foto no Google Drive e o
-job do Databricks, agendado de hora em hora, faz o resto na nuvem.
+O dashboard **"Finanças pessoais — cupons fiscais"** é um recurso do bundle (`resources.dashboards`):
+- é **implantado e publicado** a cada `databricks bundle deploy`;
+- usa o *Serverless Starter Warehouse*, encontrado por `lookup`;
+- lê o schema `gold` do catálogo configurado (`dataset_catalog` / `dataset_schema`);
+- tem consultas sem prefixo de catálogo, então funciona em qualquer workspace.
+
+| Página | Conteúdo | Fonte |
+|---|---|---|
+| **Visão geral** | KPIs: total gasto, economia em descontos, cupons lidos e ticket médio (em R$) | `gastos_mensais` |
+| | Gasto por mês, empilhado por estabelecimento, e "Onde mais gastei" | `gastos_mensais` |
+| | Gasto por categoria e participação das categorias no mês (barras 100%) | `vw_itens_validos` |
+| | Detalhe por categoria × mês (% do mês) e por estabelecimento × mês, com "cupons a conferir" em destaque | `gastos_por_categoria`, `gastos_mensais` |
+| **Inflação pessoal** | Filtros de produto e categoria; linha do preço médio por mês e estabelecimento | `evolucao_preco_produtos` |
+| | Tabela de preços: mín./médio/máx., anterior e variação (vermelho = subiu, verde = caiu) | `evolucao_preco_produtos` |
+| **Filtros** (globais) | Período (mês de referência) e estabelecimento | todas as fontes que têm a coluna |
+
+**Observações:**
+- Os gráficos de categoria somam os itens **antes** dos descontos do cupom, por isso o total deles pode ser um pouco maior que o "Total gasto".
+- `gastos_por_categoria` não tem a coluna de estabelecimento, então o filtro de estabelecimento não se aplica a essa tabela.
+
+**Para alterar o dashboard:**
+1. Edite `dashboards/gerar_dashboard.py`.
+2. Rode `python dashboards/gerar_dashboard.py [GENIE_SPACE_ID]`.
+3. Rode `databricks bundle deploy`.
+
+Mudanças feitas pela UI são **sobrescritas** no próximo deploy. Para mantê-las, exporte o JSON pela UI
+(*⋮ → Export*) e grave em `dashboards/`.
+
+---
+
+## 14. Genie: perguntas em linguagem natural
+
+O espaço Genie **"Finanças pessoais — cupons fiscais"** responde em português perguntas sobre as tabelas Gold,
+como estas (as perguntas de exemplo aparecem na tela do Genie):
+
+> *"Quanto gastei este mês?"* · *"Em qual mercado eu mais gastei?"* · *"Qual categoria pesa mais no meu orçamento?"* ·
+> *"Quais produtos ficaram mais caros?"* · *"Quanto economizei com descontos?"* · *"Quais itens comprei na última compra?"*
+
+A configuração é gerada por `genie/gerar_genie_space.py` e segue as boas práticas de Genie:
+
+| Elemento | Configuração |
+|---|---|
+| Fontes (5) | `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos`, `vw_cupons_validos`, `vw_itens_validos` |
+| Descrições e sinônimos por coluna | Ex.: `estabelecimento` ↔ "loja", "mercado"; `variacao_percentual` ↔ "inflação", "aumento"; `forma_pagamento` ↔ "pix", "cartão" |
+| Entity matching / format assistance | Só nas colunas categóricas que o usuário cita: estabelecimento, categoria, produto, forma de pagamento |
+| Colunas ocultas | Técnicas e de auditoria: texto do OCR, resposta da IA, caminhos, modelo, status |
+| Join | `vw_cupons_validos.cupom_id = vw_itens_validos.cupom_id` (1:N) |
+| SQLs de exemplo (5, testados) | Gasto por mês, participação no último mês, produtos que subiram, histórico de um produto, maiores compras |
+| Instruções | "Gasto" = valor pago após descontos; "este mês" = último mês com dados; percentuais já em %; respostas em R$ com o período informado |
+
+O espaço Genie **não** faz parte do bundle. Ele é criado e atualizado pela CLI (passo 6 da [instalação](#15-instalação)).
+Depois de criado, o dashboard pode exibir o botão **Ask Genie** ligado a ele.
+
+---
+
+## 15. Instalação
+
+Depois de configurado, **nada depende do seu computador**: o celular salva a foto no Drive e o job faz o resto na nuvem.
 
 ### Pré-requisitos
-- Conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition).
-- [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) v0.250+ (só para instalar e manter).
-- Conta Google com o Google Drive e acesso ao [Google Cloud Console](https://console.cloud.google.com) (gratuito).
+- Conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition) (ou outro workspace com Unity Catalog, Serverless e AI Functions).
+- [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) v0.250+ e Python 3.10+ (só para instalar e manter).
+- Conta Google e acesso ao [Google Cloud Console](https://console.cloud.google.com) (gratuito).
 
-### Passo 1: instale e autentique a CLI
-```powershell
-winget install Databricks.DatabricksCLI
+### Passo 1 · Instale e autentique a CLI
+```bash
+# Windows: winget install Databricks.DatabricksCLI   ·   macOS: brew install databricks/tap/databricks
 databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile DEFAULT
 ```
-O bundle usa o perfil `DEFAULT` (`targets.prod.workspace.profile` no `databricks.yml`).
+O bundle usa o perfil `DEFAULT` (`targets.prod.workspace.profile` no `databricks.yml`). Para usar outro perfil,
+altere essa linha ou passe `--profile`.
 
-### Passo 2: crie a conta de serviço do Google e compartilhe a pasta
-1. No [Google Cloud Console](https://console.cloud.google.com), crie um projeto (ex.: `cupons-databricks`).
-2. Em *APIs e serviços*, ative a **Google Drive API**.
-3. Em *IAM e administrador → Contas de serviço*, crie uma conta de serviço e gere uma **chave JSON**.
-   Ela tem um e-mail como `nome@projeto.iam.gserviceaccount.com`.
-4. No Google Drive, crie a pasta **`Cupons`** e compartilhe-a com esse e-mail como **Editor**. A permissão de
-   Editor é necessária para mover os arquivos lidos para `Cupons/Cupons_Lidos`.
+### Passo 2 · Crie a conta de serviço do Google e compartilhe a pasta
+1. No Google Cloud Console, crie um projeto e ative a **Google Drive API** (*APIs e serviços*).
+2. Em *IAM e administrador → Contas de serviço*, crie uma conta de serviço e gere uma **chave JSON**. A conta
+   tem um e-mail no formato `nome@projeto.iam.gserviceaccount.com`.
+3. No Google Drive, crie a pasta **`Cupons`** e compartilhe-a com esse e-mail como **Editor**. O Editor é
+   necessário para mover os arquivos lidos para `Cupons/Cupons_Lidos`.
 
-### Passo 3: guarde a chave no Databricks Secrets
-```powershell
+> A conta de serviço não tem cota de armazenamento própria: ela só lê, move e renomeia arquivos que **você** colocou na pasta.
+
+### Passo 3 · Guarde a chave no Databricks Secrets
+```bash
 databricks secrets create-scope cupons_fiscais --profile DEFAULT
-Get-Content .\minha-chave.json -Raw | databricks secrets put-secret cupons_fiscais gdrive_service_account --profile DEFAULT
+databricks secrets put-secret cupons_fiscais gdrive_service_account --profile DEFAULT < minha-chave.json
 ```
-Depois disso, **apague o arquivo JSON do computador** (ou guarde-o fora de qualquer pasta versionada).
-O `.gitignore` bloqueia `*.json`, mas a chave dá acesso à pasta do Drive.
+Depois disso, **apague o arquivo JSON** do computador. O `.gitignore` bloqueia `*.json`, mas a chave dá acesso à pasta.
 
-### Passo 4: implante e rode
-```powershell
+### Passo 4 · Implante e rode
+```bash
 git clone https://github.com/<usuario>/cupons_fiscais_databricks.git
 cd cupons_fiscais_databricks
 databricks bundle validate --profile DEFAULT
 databricks bundle deploy   --profile DEFAULT
-databricks bundle run cupons_fiscais_pipeline --profile DEFAULT   # primeira execução: cria a estrutura
+databricks bundle run cupons_fiscais_pipeline --profile DEFAULT   # 1ª execução: cria catálogo, schemas e tabelas
 ```
 ```sql
 SELECT status_extracao, count(*) FROM cupons_fiscais_databricks.silver.cupons_cabecalho GROUP BY 1;
 SELECT * FROM cupons_fiscais_databricks.gold.gastos_mensais ORDER BY mes_referencia DESC;
 ```
-- *Sem permissão para criar catálogos?* Use `--var catalog=workspace` no deploy.
-- *Mais de uma pasta chamada `Cupons` visível para a conta de serviço?* Informe o ID da pasta no parâmetro
-  `gdrive_pasta_id` do job (o ID é a parte final da URL da pasta no Drive).
+- *Sem permissão para criar catálogos?* Rode `databricks bundle deploy --var catalog=workspace`.
+- *Mais de uma pasta `Cupons` visível para a conta de serviço?* Informe o ID da pasta (a parte final da URL) no parâmetro `gdrive_pasta_id` do job.
 
-### Passo 5: use no dia a dia e crie o dashboard
-1. **Celular → Drive:** abra a foto do cupom → **Compartilhar** → **Drive** → pasta **`Cupons`**.
-   No Android, o botão também pode aparecer como "Salvar no Drive"; funciona também direto da câmera.
-   ⚠️ **Qualidade importa:** o WhatsApp comprime fotos enviadas normalmente. Para cupons longos, envie como
-   **Documento** ou em **HD**, ou salve direto da câmera no Drive.
-2. **Pronto.** Na próxima execução agendada (de hora em hora), o job baixa a foto, lê com IA, atualiza a Gold
-   e move a foto para `Cupons/Cupons_Lidos` no Drive, renomeada com a data da leitura e o status:
+### Passo 5 · Abra o dashboard
+O deploy já publica o dashboard. O link aparece em:
+```bash
+databricks bundle summary --profile DEFAULT
+```
 
-   | Nome em `Cupons/Cupons_Lidos` | Significado |
-   |---|---|
-   | `2026-12-15_2157_OK_IMG_0515.jpg` | Lido com sucesso em 15/12/2026 às 21:57 |
-   | `2026-12-15_2157_ILEGIVEL_IMG_0516.jpg` | Não deu para ler: fotografe de novo e coloque a nova foto em `Cupons` |
-   | `2026-12-15_2157_DUPLICADO_copia.jpg` | Mesma foto (mesmo conteúdo) de um arquivo já enviado antes |
-
-   ```
-   Google Drive                              Databricks (Volume landing/cupons_raw)
-   Cupons/                                   cupons_raw/
-   ├── (fotos ainda não lidas)               ├── (fotos ainda não lidas)
-   └── Cupons_Lidos/                         └── Cupons_Lidos/
-       └── 2026-12-15_2157_OK_IMG_0515.jpg       └── 2026-12-15_2157_OK_IMG_0515.jpg
-   ```
-3. **Dashboard:** *Dashboards → Create dashboard*, usando as tabelas de `gold` (sugestões na
-   [seção 11](#11-camada-gold-e-dashboards)).
-
-**Agendamento:** de hora em hora (`0 0 * * * ?`, America/Sao_Paulo), **ativo**. Para mudar, use as variáveis
-`agendamento` e `status_agendamento` no deploy, por exemplo diário às 7h:
-`databricks bundle deploy --profile DEFAULT --var agendamento="0 0 7 * * ?"`. Uma execução sem fotos novas leva
-1 a 2 minutos de compute serverless.
-
-**Fotos de iPhone (HEIC):** o iPhone pode gravar HEIC mesmo com extensão `.jpg`, e as AI Functions não leem
-esse formato. O notebook `00b_baixar_google_drive` detecta o HEIC pela assinatura do arquivo e converte para
-JPEG na nuvem (`pillow-heif`).
-
-**Alternativa sem Google Drive:** envie a foto direto ao Volume (Catalog Explorer →
-`cupons_fiscais_databricks` → `landing` → `cupons_raw` → *Upload to this volume*). Se o segredo
-`cupons_fiscais/gdrive_service_account` não existir, a etapa do Drive é ignorada e o resto funciona igual.
+### Passo 6 · Crie o espaço Genie (opcional)
+```bash
+python genie/gerar_genie_space.py cupons_fiscais_databricks      # gera genie/financas_cupons.genie.json
+python - <<'EOF' > genie_create.json
+import json
+print(json.dumps({
+    "warehouse_id": "<ID_DO_SQL_WAREHOUSE>",          # databricks warehouses list
+    "title": "Finanças pessoais — cupons fiscais",
+    "description": "Perguntas sobre gastos de supermercado extraídos de cupons fiscais.",
+    "serialized_space": open("genie/financas_cupons.genie.json", encoding="utf-8").read(),
+}))
+EOF
+databricks genie create-space --json @genie_create.json --profile DEFAULT   # devolve o space_id
+```
+Para ligar o botão **Ask Genie** no dashboard:
+```bash
+python dashboards/gerar_dashboard.py <space_id>
+databricks bundle deploy --profile DEFAULT
+```
+Para atualizar o espaço depois de editar o gerador, gere de novo o JSON e rode
+`databricks genie update-space <space_id> --json @genie_update.json`, com `{"serialized_space": "..."}` no arquivo.
 
 ---
 
-## 13. Operação do dia a dia
+## 16. Operação do dia a dia
 
+### Enviando cupons pelo celular
+Abra a foto → **Compartilhar** → **Drive** → pasta **`Cupons`**. Isso funciona do WhatsApp, da galeria ou
+direto da câmera. No Android, o botão também pode aparecer como "Salvar no Drive".
+
+> ⚠️ **Qualidade importa.** O WhatsApp comprime as fotos: um cupom longo pode chegar com ~364×1600 px, e as letras ficam com
+> 4 px de altura. Para cupons longos, envie como **Documento** ou em **HD**, ou salve direto da câmera no Drive.
+
+Na próxima execução agendada, a foto é lida e movida para `Cupons/Cupons_Lidos`:
+
+| Nome em `Cupons_Lidos` | Significado |
+|---|---|
+| `2026-12-15_2157_OK_IMG_0001.jpg` | Lido com sucesso em 15/12/2026 às 21:57 |
+| `2026-12-15_2157_ILEGIVEL_IMG_0002.jpg` | Não foi possível ler: fotografe de novo e coloque a nova foto em `Cupons` |
+| `2026-12-15_2157_DUPLICADO_copia.jpg` | Mesmo conteúdo de um arquivo já enviado |
+
+### Tarefas comuns
 | Tarefa | Como |
 |---|---|
-| Adicionar cupons | Salve a foto na pasta `Cupons` do Google Drive (pelo celular). Em até 1 hora ela é lida e vai para `Cupons/Cupons_Lidos` renomeada |
-| Saber o que já foi lido | Pasta `Cupons_Lidos`: data/hora da leitura e status no início do nome |
-| Rodar agora (sem esperar o agendamento) | `databricks bundle run cupons_fiscais_pipeline --profile DEFAULT`, ou *Run now* no job pela UI/app do Databricks |
-| Reprocessar falhas transitórias | `databricks bundle run cupons_fiscais_pipeline --profile DEFAULT --params reprocessar_erros=true` |
-| Reprocessar um cupom específico | `DELETE FROM cupons_fiscais_databricks.silver.cupons_cabecalho WHERE file_name = '...'` e rode o job |
+| Rodar agora | `databricks bundle run cupons_fiscais_pipeline --profile DEFAULT`, ou *Run now* no job |
+| Reprocessar falhas transitórias | `databricks bundle run cupons_fiscais_pipeline --params reprocessar_erros=true` |
+| Reprocessar um cupom específico | `DELETE FROM <catálogo>.silver.cupons_cabecalho WHERE file_name = '...'` e rode o job |
 | Ver o que a IA leu | Colunas `texto_ocr` e `resposta_ia` de `silver.cupons_cabecalho` |
-| Conferir cupons suspeitos | `SELECT * FROM silver.cupons_cabecalho WHERE flag_divergencia_valor` |
-| Trocar o modelo | `--var modelo_ia=system.ai.<modelo>` no deploy, ou o parâmetro `modelo_ia` do job |
-| Alterar código | Edite os arquivos, `bundle deploy`, commit no Git |
+| Conferir cupons suspeitos | `SELECT * FROM <catálogo>.silver.cupons_cabecalho WHERE flag_divergencia_valor` |
+| Trocar o modelo | `databricks bundle deploy --var modelo_ia=system.ai.<modelo>` |
+| Mudar o agendamento | `databricks bundle deploy --var agendamento="0 0 7 * * ?"` (diário às 7h) |
+| Pausar o agendamento | `databricks bundle deploy --var status_agendamento=PAUSED` |
+| Upload sem Google Drive | Catalog Explorer → `landing` → `cupons_raw` → *Upload to this volume* |
 
 ---
 
-## 14. Parâmetros e configuração
+## 17. Configuração
 
 ### Variáveis do bundle (`databricks.yml`)
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `catalog` | `cupons_fiscais_databricks` | Catálogo de destino |
-| `modelo_ia` | `system.ai.llama-4-maverick` | Endpoint do `ai_query` (precisa ser multimodal para o fallback) |
+| `catalog` | `cupons_fiscais_databricks` | Catálogo de destino (`workspace` se não puder criar catálogos) |
+| `modelo_ia` | `system.ai.llama-4-maverick` | Endpoint do `ai_query`; precisa aceitar imagem |
+| `gdrive_pasta` | `Cupons` | Nome da pasta do Drive compartilhada com a conta de serviço |
+| `agendamento` | `0 0 * * * ?` | Cron Quartz (de hora em hora) |
+| `status_agendamento` | `UNPAUSED` | `UNPAUSED` ou `PAUSED` |
+| `warehouse_id` | lookup `Serverless Starter Warehouse` | SQL Warehouse do dashboard |
 
 ### Parâmetros do job (repassados aos widgets dos notebooks)
 | Parâmetro | Padrão | Descrição |
@@ -666,71 +741,132 @@ JPEG na nuvem (`pillow-heif`).
 | `catalog` | `${var.catalog}` | Catálogo |
 | `modelo_ia` | `${var.modelo_ia}` | Modelo |
 | `reprocessar_erros` | `false` | Reprocessa `ERRO_IA` e `JSON_INVALIDO` |
-| `max_cupons` | `200` | Máximo de arquivos por execução (custo/cota) |
+| `max_cupons` | `200` | Máximo de arquivos por execução (custo e cota) |
+| `gdrive_pasta` | `${var.gdrive_pasta}` | Pasta do Drive |
+| `gdrive_pasta_id` | vazio | ID da pasta, quando houver mais de uma com o mesmo nome |
 
-### Modelos disponíveis
-```powershell
-databricks serving-endpoints list --profile DEFAULT -o json | Select-String '"name"'
-```
-Modelos testados: `system.ai.llama-4-maverick` e `databricks-llama-4-maverick`. Ambos funcionam com
-`json_schema` e imagem.
+### Segredos
+| Escopo | Chave | Conteúdo |
+|---|---|---|
+| `cupons_fiscais` | `gdrive_service_account` | JSON da chave da conta de serviço do Google |
+
+### Modelos
+`system.ai.llama-4-maverick` e `databricks-llama-4-maverick` foram testados e funcionam com `json_schema` e
+imagem. Para ver os modelos disponíveis no seu workspace, rode `databricks serving-endpoints list`.
 
 ---
 
-## 15. Custos, cotas e privacidade
+## 18. Custos, cotas, segurança e privacidade
 
-- **Custo por cupom:** 1 chamada a `ai_parse_document` + 1 a `ai_query`, uma única vez por arquivo.
-- **Cotas do Free Edition:** há limites diários de compute e de AI Functions. O `max_cupons` evita estourar a
-  cota num lote grande; o restante entra na próxima execução.
-- **Privacidade:** cupons podem conter CPF e outros dados pessoais.
-  - o `.gitignore` impede versionar qualquer `.jpg/.jpeg/.png/.pdf`;
+- **Custo por cupom:** 1 chamada a `ai_parse_document` e 1 a `ai_query`, uma única vez por arquivo.
+- **Cotas do Free Edition:** há limites diários de compute e de AI Functions. O `max_cupons` evita estourar a cota num lote grande, e o restante entra na próxima execução.
+- **Execução ociosa:** uma execução sem fotos novas leva de 1 a 2 minutos de compute serverless.
+- **Segredos:** a chave da conta de serviço fica apenas no **Databricks Secrets**, nunca no código. O `.gitignore` bloqueia `*.json`; as exceções são só os arquivos de dashboard e Genie, que não contêm credenciais.
+- **Menor privilégio:** a conta de serviço só enxerga a pasta compartilhada com ela.
+- **Dados pessoais:** cupons podem conter CPF, endereço e hábitos de consumo.
+  - o `.gitignore` impede versionar qualquer `.jpg/.jpeg/.png/.heic/.pdf`;
   - os dados ficam no seu workspace, sob as permissões do Unity Catalog;
   - as AI Functions rodam dentro do Databricks, sem chaves de API externas;
-  - mantenha este repositório **privado** se adicionar qualquer dado real.
+  - **este repositório contém só código**, sem nenhum cupom ou resultado real.
 
 ---
 
-## 16. Troubleshooting
+## 19. Troubleshooting
 
 | Sintoma | Causa provável / solução |
 |---|---|
-| `403 ... no longer available. Use Unity Catalog model services` | Use `system.ai.<modelo>` em `modelo_ia`. Em workspaces antigos, o inverso: `databricks-<modelo>` |
-| `the input endpointName should be a foldable STRING` | O endpoint do `ai_query` precisa ser literal; o notebook já trata isso via widget |
-| `ai_parse_document` não encontrado | Requer runtime 17.3+. No Serverless já vem; em cluster clássico, atualize o DBR |
-| Catálogo não pode ser criado | Use `--var catalog=workspace` |
-| Muitos `ILEGIVEL` | Boa luz, cupom inteiro no quadro, sem dobras. Cupons térmicos desbotam: fotografe logo |
-| Cupom longo com itens errados e `flag_divergencia_valor = true` | O WhatsApp **comprime** a foto (ex.: 364×1600 px para 48 itens = letras com ~4 px). Envie como **Documento** (📎 → Documento) ou em **HD**, ou salve direto da câmera no Drive. Em cupons muito longos, tire 2 fotos (metade de cima e de baixo) |
-| `flag_divergencia_valor = true` | Confira `texto_ocr`/`resposta_ia`; a IA pode ter perdido um item |
-| Testes de qualidade falharam | A mensagem do job lista as regras; rode `tests/test_data_quality.sql` para o relatório |
-| `Pasta 'Cupons' não encontrada no Google Drive` | Compartilhe a pasta com o e-mail da conta de serviço (Editor) |
-| `Há N pastas chamadas 'Cupons'` | Informe o ID da pasta no parâmetro `gdrive_pasta_id` |
-| Foto continua em `Cupons` no Drive | Ainda não foi lida (aguarde a próxima hora), o job falhou (veja *Jobs & Pipelines*) ou passou do `max_cupons` |
-| `403` ao mover no Drive | A conta de serviço precisa ser **Editor** da pasta, não Leitor |
-| Arquivo novo não foi ingerido | Verifique a extensão (jpg/jpeg/png/pdf) e se ele está dentro de `landing/cupons_raw` |
+| `403 ... no longer available. Use Unity Catalog model services` | Use `system.ai.<modelo>` em `modelo_ia` (em workspaces antigos, o inverso: `databricks-<modelo>`) |
+| `the input endpointName should be a foldable STRING` | O endpoint do `ai_query` precisa ser literal; o notebook já trata isso |
+| `ai_parse_document` não encontrado | Requer runtime 17.3+. O Serverless já atende; em cluster clássico, atualize o DBR |
+| Catálogo não pode ser criado | `--var catalog=workspace` |
+| `Google Drive não configurado` no log | O segredo `cupons_fiscais/gdrive_service_account` não existe ([passo 3](#passo-3--guarde-a-chave-no-databricks-secrets)) |
+| `Pasta 'Cupons' não encontrada no Google Drive` | Compartilhe a pasta com o e-mail da conta de serviço |
+| `Há N pastas chamadas 'Cupons'` | Informe o ID em `gdrive_pasta_id` |
+| `403` ao mover no Drive | A conta de serviço precisa ser **Editor**, não Leitor |
+| Foto continua em `Cupons` no Drive | Ainda não foi lida (aguarde a próxima execução), o job falhou ou passou do `max_cupons` |
+| `cannot identify image file` / HEIC | A conversão é automática no download; em upload manual pelo Volume, converta para JPEG antes |
+| Muitos `ILEGIVEL` | Boa luz, cupom inteiro no quadro, sem dobras. Cupons térmicos desbotam, então fotografe logo |
+| Cupom longo com itens errados e `flag_divergencia_valor = true` | Foto comprimida: envie como Documento ou em HD, ou tire 2 fotos (metade de cima e metade de baixo) |
+| Testes de qualidade falharam | A mensagem do job lista as regras violadas; rode `tests/test_data_quality.sql` para ver o relatório |
+| Arquivo novo não foi ingerido | Verifique a extensão (jpg/jpeg/png/pdf) e se ele está na raiz de `landing/cupons_raw` |
+| Dashboard sem dados | O job ainda não rodou, ou não há cupons `OK` com data. Verifique `gold.vw_cupons_validos` |
 
 ---
 
-## 17. Validação realizada
+## 20. Validação e status do projeto
 
-O pipeline foi implantado e executado de ponta a ponta num workspace Databricks Free Edition (AWS) com
-cupons sintéticos:
+**Status: ✅ em produção.** O pipeline roda num workspace Databricks Free Edition (AWS), com agendamento de hora
+em hora ativo e o dashboard e o Genie publicados.
 
+### Cenários validados
 | Cenário | Resultado |
 |---|---|
-| Cupom NFC-e com 7 itens (PNG) | ✅ `OK`, via `TEXTO`: itens, chave de 44 dígitos, CNPJ, data, subtotal R$ 119,80, desconto R$ 2,00, total R$ 117,80 e PIX corretos. Categorias corretas (Hortifruti, Limpeza, Padaria, Higiene/Farmácia...) |
-| Foto borrada/sem conteúdo | ✅ OCR vazio → fallback `IMAGEM` → `ILEGIVEL`, sem travar o job |
-| Mesma foto com outro nome (`.PNG` maiúsculo) | ✅ Deduplicada pelo hash: Bronze continuou com 2 linhas |
-| Segundo cupom (`.JPG` maiúsculo, outro mês e mercado) | ✅ Processado; Gold com 2 meses e comparação de preço do mesmo produto entre mercados |
-| Reexecução do job | ✅ Contagens inalteradas, sem novas chamadas de IA |
+| Cupom NFC-e sintético com 7 itens (PNG) | ✅ `OK`: itens, chave de 44 dígitos, CNPJ, data, subtotal, desconto, total, forma de pagamento e categorias corretos |
+| Foto sem conteúdo legível | ✅ OCR vazio → fallback `IMAGEM` → `ILEGIVEL`, sem travar o job |
+| Mesma foto com outro nome (`.PNG` maiúsculo) | ✅ Deduplicada pelo hash e arquivada como `DUPLICADO` |
+| Cupons reais de supermercado (2 estabelecimentos, até 48 itens) | ✅ `OK`, com soma dos itens igual ao total e descontos por item tratados corretamente |
+| Cupom longo comprimido pelo WhatsApp | ⚠️ Itens errados detectados pela `flag_divergencia_valor`; resolvido com uma foto em resolução maior |
+| Foto HEIC do iPhone com extensão `.jpg` | ✅ Detectada e convertida para JPEG na nuvem |
+| Fluxo 100% nuvem (Drive → job → arquivamento no Drive e no Volume) | ✅ JPG e HEIC baixados, extraídos e movidos para `Cupons/Cupons_Lidos` com prefixo de data e status |
+| Reexecução do job sem arquivos novos | ✅ "Nada a processar", sem novas chamadas de IA e contagens inalteradas |
 | Reexecução com `reprocessar_erros=true` | ✅ Nada a reprocessar |
 | Testes de qualidade | ✅ Nenhuma violação bloqueante |
+| Consultas do dashboard (4 datasets) | ✅ Testadas no SQL Warehouse antes do deploy |
+| Genie | ✅ SQLs de exemplo testados; perguntas reais respondidas corretamente, com valores conferidos contra a Gold |
+
+### Limitações conhecidas
+- A qualidade da extração depende da foto: cupons longos precisam de boa resolução.
+- A normalização de produtos é feita pelo LLM. Variações de nome entre meses podem separar o mesmo produto em duas linhas na evolução de preços.
+- A variação de preço compara com a compra anterior **no mesmo estabelecimento**, então só aparece a partir da segunda compra do produto ali.
+- O espaço Genie é criado pela CLI e não faz parte do bundle.
 
 ---
 
-## 18. Próximos passos
+## 21. Histórico de evolução
 
-- [ ] Dashboard AI/BI versionado no bundle (`resources.dashboards`).
-- [ ] Orçamento mensal por categoria, com alerta (Databricks SQL Alerts) ao ultrapassar o limite.
-- [ ] Consulta ao QR Code / chave de acesso no portal da SEFAZ para validar os valores extraídos.
-- [ ] Espaço **Genie** sobre a Gold para perguntas em linguagem natural ("quanto gastei com carne em novembro?").
-- [ ] Target `prod` no bundle (`mode: production`) com agendamento ativo.
+| Versão | Entrega |
+|---|---|
+| 1 | Pipeline Medallion: setup do Unity Catalog, Auto Loader, `ai_parse_document` + `ai_query` com JSON Schema, Gold, testes de qualidade e bundle |
+| 2 | Leitura multimodal (texto + imagem), regras de data DD/MM/AA, descontos por item e validação de datas |
+| 3 | Suporte a fotos HEIC do iPhone |
+| 4 | Arquivamento dos cupons lidos em `Cupons_Lidos`, renomeados com data e status |
+| 5 | Padronização do nome do projeto e do catálogo (`cupons_fiscais_databricks`) |
+| 6 | Arquivamento também no Volume, com atualização do `file_path` na Bronze e na Silver |
+| 7 | **Pipeline 100% na nuvem**: download e arquivamento pela API do Google Drive com conta de serviço; target `prod` com agendamento de hora em hora |
+| 8 | **Dashboard AI/BI** versionado e publicado pelo bundle |
+| 9 | **Espaço Genie** com sinônimos, exemplos e instruções, ligado ao dashboard |
+
+---
+
+## 22. Roadmap
+
+- [x] Ingestão, extração com IA, Gold e testes de qualidade
+- [x] Execução 100% na nuvem pelo Google Drive
+- [x] Arquivamento dos cupons lidos (Drive e Volume)
+- [x] Dashboard AI/BI no bundle
+- [x] Espaço Genie
+- [ ] Orçamento mensal por categoria, com alerta (Databricks SQL Alerts) ao ultrapassar o limite
+- [ ] Validação dos valores pela chave de acesso / QR Code no portal da SEFAZ
+- [ ] Dicionário de produtos para unificar variações de nome normalizado
+- [ ] Espaço Genie como recurso do bundle, quando suportado
+- [ ] Testes unitários das funções de `gdrive_utils.py` e CI no GitHub Actions (`bundle validate`)
+
+---
+
+## 23. Contribuindo
+
+Contribuições são bem-vindas: abra uma *issue* descrevendo o problema ou a ideia, ou envie um *pull request*.
+
+1. Crie um branch a partir de `main`.
+2. Valide com `databricks bundle validate` e, se possível, rode o job num workspace de teste.
+3. **Nunca** inclua fotos de cupons, chaves ou resultados reais nos commits.
+
+---
+
+## 24. Licença
+
+Defina a licença antes de publicar (por exemplo, [MIT](https://choosealicense.com/licenses/mit/)) e adicione o
+arquivo `LICENSE` na raiz do repositório.
+
+Este projeto não tem vínculo com a Databricks, o Google ou a Receita Federal/SEFAZ. As marcas citadas pertencem
+aos seus respectivos donos.
