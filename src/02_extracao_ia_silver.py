@@ -211,8 +211,7 @@ if qtd_pendentes == 0:
 
 # COMMAND ----------
 
-spark.sql(
-    f"""
+SQL_PARSE = f"""
     CREATE OR REPLACE TABLE {STG_PARSE} AS
     WITH parse AS (
       SELECT file_hash, file_path, file_name,
@@ -231,7 +230,26 @@ spark.sql(
            current_timestamp() AS parse_em
     FROM parse
     """
-)
+
+# Contorno: se o ai_parse_document estiver indisponível no workspace (ex.: PERMISSION_DENIED
+# "Access to this model is disabled"), o OCR fica vazio e as fotos seguem pelo caminho
+# multimodal (ai_query com files => content). PDFs sem OCR terminam como ERRO_PARSE.
+try:
+    spark.sql(SQL_PARSE)
+except Exception as e:  # noqa: BLE001
+    msg_erro = str(e).splitlines()[0][:500]
+    print(f"AVISO: ai_parse_document indisponível; usando somente leitura multimodal. Erro: {msg_erro}")
+    spark.sql(
+        f"""
+        CREATE OR REPLACE TABLE {STG_PARSE} AS
+        SELECT file_hash, file_path, file_name,
+               CASE WHEN lower(file_name) RLIKE '\\\\.pdf$' THEN 'pdf' ELSE 'imagem' END AS tipo_arquivo,
+               CAST(NULL AS STRING) AS texto_ocr,
+               {sql_lit('ai_parse_document indisponível: ' + msg_erro)} AS erro_parse,
+               current_timestamp() AS parse_em
+        FROM pendentes
+        """
+    )
 display(spark.sql(f"SELECT file_name, tipo_arquivo, length(texto_ocr) AS caracteres, erro_parse FROM {STG_PARSE}"))
 
 # COMMAND ----------
