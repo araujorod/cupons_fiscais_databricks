@@ -231,13 +231,20 @@ SQL_PARSE = f"""
     FROM parse
     """
 
-# Contorno: se o ai_parse_document estiver indisponível no workspace (ex.: PERMISSION_DENIED
+# Contorno: se o ai_parse_document estiver BLOQUEADO no workspace (PERMISSION_DENIED,
 # "Access to this model is disabled"), o OCR fica vazio e as fotos seguem pelo caminho
-# multimodal (ai_query com files => content). PDFs sem OCR terminam como ERRO_PARSE.
+# multimodal IMAGEM_SEM_OCR (ai_query com files => content). PDFs terminam como ERRO_PARSE.
+# Qualquer outro erro (instabilidade, timeout...) continua falhando o job: o retry da task e a
+# próxima execução tentam de novo com OCR, em vez de degradar a leitura sem necessidade.
+MARCA_SEM_OCR = "ai_parse_document indisponível"
+SINAIS_BLOQUEIO = ("PERMISSION_DENIED", "disabled for your workspace")
+
 try:
     spark.sql(SQL_PARSE)
 except Exception as e:  # noqa: BLE001
-    msg_erro = str(e).splitlines()[0][:500]
+    if not any(sinal in str(e) for sinal in SINAIS_BLOQUEIO):
+        raise
+    msg_erro = next((linha for linha in str(e).splitlines() if "PERMISSION_DENIED" in linha), str(e))[:500]
     print(f"AVISO: ai_parse_document indisponível; usando somente leitura multimodal. Erro: {msg_erro}")
     spark.sql(
         f"""
@@ -245,7 +252,7 @@ except Exception as e:  # noqa: BLE001
         SELECT file_hash, file_path, file_name,
                CASE WHEN lower(file_name) RLIKE '\\\\.pdf$' THEN 'pdf' ELSE 'imagem' END AS tipo_arquivo,
                CAST(NULL AS STRING) AS texto_ocr,
-               {sql_lit('ai_parse_document indisponível: ' + msg_erro)} AS erro_parse,
+               {sql_lit(MARCA_SEM_OCR + ': ' + msg_erro)} AS erro_parse,
                current_timestamp() AS parse_em
         FROM pendentes
         """
@@ -260,6 +267,8 @@ display(spark.sql(f"SELECT file_name, tipo_arquivo, length(texto_ocr) AS caracte
 # MAGIC   que usa a imagem para corrigir colunas desalinhadas ou caracteres trocados pelo OCR.
 # MAGIC - `TEXTO`: PDF com texto → só o texto vai para o modelo.
 # MAGIC - `IMAGEM`: OCR vazio/curto em foto → a própria imagem vai para o modelo multimodal.
+# MAGIC - `IMAGEM_SEM_OCR`: mesmo caminho, mas porque o `ai_parse_document` está bloqueado no workspace
+# MAGIC   (modo degradado; aparece como aviso nos testes de qualidade e no e-mail de leitura).
 # MAGIC - `NENHUM`: PDF sem texto aproveitável → não chama a IA (marcado como `ERRO_PARSE`/`ILEGIVEL`).
 
 # COMMAND ----------
@@ -290,7 +299,8 @@ spark.sql(
     UNION ALL
 
     -- (b) fallback multimodal: a foto vai direto para o modelo
-    SELECT p.file_hash, 'IMAGEM' AS metodo_extracao,
+    SELECT p.file_hash,
+           CASE WHEN p.erro_parse LIKE '{MARCA_SEM_OCR}%' THEN 'IMAGEM_SEM_OCR' ELSE 'IMAGEM' END AS metodo_extracao,
            ai_query('{modelo_ia}', {sql_lit(PROMPT_IMAGEM)}, files => b.content, {AI_QUERY_OPCOES}) AS resposta
     FROM {STG_PARSE} p
     JOIN pendentes b ON b.file_hash = p.file_hash

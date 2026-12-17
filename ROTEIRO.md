@@ -15,7 +15,7 @@ saber que ficou pronto. Esforço estimado: **P** = até 1 h · **M** = meio dia 
 | 0.1 | Renomear a pasta local | P | Fechar o VS Code e o Claude Code e rodar `Rename-Item "D:\PROJETOS_RODRIGO\financas\cupons-fiscais-databricks" "cupons_fiscais_databricks"` | A pasta local tem o mesmo nome do repositório e `git status` funciona nela |
 | 0.2 | Limpar o Drive | P | Apagar a pasta antiga `ENTRADA_CUPONS`, que não é usada | Só existe `Cupons/` (com `Cupons_Lidos/`) |
 | 0.3 | Conferir as execuções acumuladas | P | Em *Jobs & Pipelines*, ver se houve falhas desde 16/12 e rodar `SELECT status_extracao, count(*) FROM cupons_fiscais_databricks.silver.cupons_cabecalho GROUP BY 1` | Nenhuma falha sem explicação; os `ILEGIVEL` foram fotografados de novo |
-| 0.4 | Aviso de falha do job | P | Adicionar `email_notifications.on_failure` no `databricks.yml` | Uma falha forçada gera e-mail |
+| 0.4 | ~~Aviso de falha do job~~ ✅ feito em 16/12/2026 | P | `email_notifications.on_failure` + SQL Alert com o resumo de leitura | Uma falha forçada gera e-mail |
 
 ## Fase 1 · Publicar o repositório
 

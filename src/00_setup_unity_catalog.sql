@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS silver.cupons_cabecalho (
   qtd_itens              INT                COMMENT 'Quantidade de itens extraídos',
   soma_itens             DECIMAL(12,2)      COMMENT 'Soma de valor_total_item dos itens extraídos',
   flag_divergencia_valor BOOLEAN            COMMENT 'TRUE se |soma_itens - desconto - valor_total| > R$ 0,05',
-  metodo_extracao        STRING             COMMENT 'TEXTO+IMAGEM (OCR + foto), TEXTO (PDF), IMAGEM (só foto) ou NENHUM',
+  metodo_extracao        STRING             COMMENT 'TEXTO+IMAGEM (OCR + foto), TEXTO (PDF), IMAGEM (só foto), IMAGEM_SEM_OCR (só foto, OCR bloqueado) ou NENHUM',
   status_extracao        STRING             COMMENT 'OK | ILEGIVEL | ERRO_PARSE | ERRO_IA | JSON_INVALIDO',
   mensagem_erro          STRING             COMMENT 'Detalhe do erro, quando houver',
   modelo_ia              STRING             COMMENT 'Endpoint/modelo usado no ai_query',

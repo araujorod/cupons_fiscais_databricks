@@ -85,6 +85,8 @@ Um pipeline de dados ponta a ponta, **100% na nuvem**, que roda no **Databricks 
 - **Fotos HEIC do iPhone**, detectadas pela assinatura do arquivo mesmo com extensão `.jpg` e convertidas na nuvem.
 - **OCR + LLM com Structured Outputs**: o modelo responde em JSON Schema `strict`, com `enum` de 10 categorias.
 - **Leitura multimodal**: o modelo recebe o texto do OCR **e** a imagem, e usa a imagem para corrigir colunas desalinhadas. Se o OCR falhar, ele lê só a imagem.
+- **Resiliência a bloqueio do OCR**: se o workspace perder o acesso ao `ai_parse_document`, as fotos continuam sendo lidas só pela imagem (`IMAGEM_SEM_OCR`), sem parar o job.
+- **Notificações por e-mail**: aviso quando o job falha e resumo de cada cupom lido (como foi lido, status e se precisa conferir).
 - **Normalização de produtos** (`ARROZ T1 CAMIL 5KG` → `ARROZ BRANCO TIPO 1 5KG CAMIL`), que permite comparar preços entre meses e mercados.
 - **Validações de negócio**: chave de acesso com 44 dígitos, CNPJ, datas no formato DD/MM/AA, conferência da soma dos itens com o total (tolerância de R$ 0,05).
 - **Idempotência total**: reexecutar o job não duplica dados nem chama a IA de novo. Fotos repetidas com outro nome são detectadas pelo hash.
@@ -136,6 +138,9 @@ Um único job, `cupons_fiscais_pipeline`, executa as 7 tarefas em sequência:
 - O agendamento padrão é **de hora em hora** (fuso America/Sao_Paulo), e o job aceita apenas uma execução por vez (`max_concurrent_runs: 1`).
 - Cada tarefa é um notebook e roda em **compute Serverless**, então não há cluster para gerenciar.
 - O arquivamento só acontece se os testes de qualidade passarem.
+- Se uma execução falhar, o Databricks envia um **e-mail** para o usuário que fez o deploy (`email_notifications.on_failure`).
+- Um **SQL Alert** (`resumo_leitura_cupons`) roda aos 40 minutos de cada hora e envia por e-mail a lista de cupons
+  processados na última hora. Se nenhum cupom foi lido, nenhum e-mail é enviado.
 
 ---
 
@@ -168,7 +173,7 @@ aceita qualquer nome, inclusive `workspace` em contas que não podem criar catá
 cupons_fiscais_databricks/
 ├── README.md                            # Este documento
 ├── ROTEIRO.md                           # Próximos passos priorizados (retomada do projeto)
-├── databricks.yml                       # Asset Bundle: variáveis, job serverless, agendamento, dashboard, target prod
+├── databricks.yml                       # Asset Bundle: variáveis, job serverless, agendamento, e-mails, alerta, dashboard, target prod
 ├── .gitignore                           # Bloqueia imagens/PDF (dados pessoais), *.json (chaves) e .databricks/
 ├── src/
 │   ├── 00_setup_unity_catalog.sql       # Catálogo, schemas, volumes e tabelas (idempotente)
@@ -237,7 +242,7 @@ Assim, eles são legíveis no Git, rodam como tasks de job e podem ser importado
 | `qtd_itens` | INT | Quantidade de itens extraídos |
 | `soma_itens` | DECIMAL(12,2) | Soma de `valor_total_item` |
 | `flag_divergencia_valor` | BOOLEAN | `true` se `abs(soma_itens − desconto − total) > 0,05` |
-| `metodo_extracao` | STRING | `TEXTO+IMAGEM`, `TEXTO`, `IMAGEM` ou `NENHUM` |
+| `metodo_extracao` | STRING | `TEXTO+IMAGEM`, `TEXTO`, `IMAGEM`, `IMAGEM_SEM_OCR` ou `NENHUM` |
 | `status_extracao` | STRING | `OK`, `ILEGIVEL`, `ERRO_PARSE`, `ERRO_IA`, `JSON_INVALIDO` |
 | `mensagem_erro` | STRING | Detalhe da falha |
 | `modelo_ia` | STRING | Endpoint usado |
@@ -328,13 +333,17 @@ erDiagram
    limitado a `max_cupons`. Com `reprocessar_erros=true`, os status `ERRO_IA` e `JSON_INVALIDO` também entram.
 2. **OCR:** `ai_parse_document(content, map('version','2.0','descriptionElementTypes',''))`. O texto dos
    elementos é concatenado e materializado em `stg_extracao_parse`.
-3. **IA:** quatro caminhos mutuamente exclusivos, materializados em `stg_extracao_ia`:
+   - **Contorno de bloqueio:** se o `ai_parse_document` falhar com `PERMISSION_DENIED` ("Access to this model is
+     disabled for your workspace"), o OCR fica vazio e as fotos seguem pelo caminho `IMAGEM_SEM_OCR`. Qualquer
+     outro erro (instabilidade, timeout) continua falhando a tarefa, para que a próxima tentativa use o OCR.
+3. **IA:** caminhos mutuamente exclusivos, materializados em `stg_extracao_ia`:
 
    | Caminho | Quando | Entrada do modelo |
    |---|---|---|
    | `TEXTO+IMAGEM` | Foto com OCR ≥ 50 caracteres | Prompt + texto do OCR + imagem (`files => content`) |
    | `TEXTO` | PDF com texto | Prompt + texto |
    | `IMAGEM` | Foto com OCR vazio ou curto | Prompt + imagem (multimodal) |
+   | `IMAGEM_SEM_OCR` | Foto, com o `ai_parse_document` bloqueado no workspace | Prompt + imagem (modo degradado) |
    | `NENHUM` | PDF sem texto | Não chama a IA |
 
 4. **Validação e tipagem** (`from_json` com o mesmo schema):
@@ -469,12 +478,19 @@ Por isso uma foto ruim nunca trava o pipeline e nunca é reprocessada indefinida
 |---|---|---|
 | `OK` | Cupom extraído com sucesso | — |
 | `ILEGIVEL` | A IA respondeu `legivel=false`, ou não há itens nem total | Não. Envie uma nova foto |
-| `ERRO_PARSE` | PDF sem texto aproveitável e com erro no `ai_parse_document` | Não |
+| `ERRO_PARSE` | PDF sem texto aproveitável e com erro no `ai_parse_document` (inclusive com o OCR bloqueado) | Não |
 | `ERRO_IA` | A chamada ao modelo falhou (cota, timeout, endpoint) | Sim, com `reprocessar_erros=true` |
 | `JSON_INVALIDO` | A resposta não pôde ser convertida para o schema | Sim, com `reprocessar_erros=true` |
 
 O `ai_query` roda com `failOnError => false`, e o resultado é um `STRUCT<result, errorMessage>`. Uma falha
 numa linha fica registrada só naquela linha e não derruba o lote.
+
+### Falhas de plataforma
+| Situação | Comportamento |
+|---|---|
+| `ai_parse_document` bloqueado (`PERMISSION_DENIED`) | Fotos lidas só pela imagem (`IMAGEM_SEM_OCR`); PDFs viram `ERRO_PARSE`; o job **não** falha. Aviso informativo nos testes e no e-mail de leitura |
+| Outro erro no `ai_parse_document` (instabilidade, timeout) | A tarefa falha, o job é marcado como falho e o e-mail de falha é enviado. A próxima execução tenta de novo com OCR |
+| Qualquer tarefa do job falha | E-mail de falha; o arquivamento não acontece e as fotos continuam em `Cupons` até a próxima execução bem-sucedida |
 
 ---
 
@@ -500,6 +516,7 @@ numa linha fica registrada só naquela linha e não derruba o lote.
 | Cupom OK sem data ou sem estabelecimento | 🟡 informativo |
 | `quantidade × valor_unitario ≠ valor_total_item` (> R$ 0,05) | 🟡 informativo |
 | Cupons com `flag_divergencia_valor` | 🟡 informativo |
+| Fotos lidas sem OCR (`IMAGEM_SEM_OCR`) nas últimas 24h | 🟡 informativo |
 
 As regras bloqueantes fazem o job falhar com a lista de violações, e nesse caso o arquivamento não acontece.
 As informativas aparecem só no relatório, porque cupons reais têm arredondamentos.
@@ -721,6 +738,17 @@ Na próxima execução agendada, a foto é lida e movida para `Cupons/Cupons_Lid
 | Mudar o agendamento | `databricks bundle deploy --var agendamento="0 0 7 * * ?"` (diário às 7h) |
 | Pausar o agendamento | `databricks bundle deploy --var status_agendamento=PAUSED` |
 | Upload sem Google Drive | Catalog Explorer → `landing` → `cupons_raw` → *Upload to this volume* |
+| Mudar quem recebe os e-mails | Edite `email_notifications` do job e `subscriptions` do alerta em `databricks.yml` (padrão: usuário que faz o deploy) |
+| Parar o e-mail de resumo | Pause o alerta *Cupons fiscais — resumo de leitura* em **SQL → Alerts** |
+
+### Notificações por e-mail
+| E-mail | Quando chega | Conteúdo |
+|---|---|---|
+| Falha do job | Logo após uma execução falhar | Nome do job, tarefa que falhou e link para a execução |
+| Resumo de leitura (SQL Alert) | Aos 40 min da hora em que algum cupom foi processado | Por cupom: arquivo, estabelecimento, emissão, total, itens, **como foi lido**, status, se precisa conferir e mensagem de erro |
+
+Valores possíveis de "como foi lido": `OCR + foto` (normal), `Texto do PDF`, `Só foto (OCR vazio)`,
+`Só foto (OCR bloqueado no workspace)` e `Não lido`.
 
 ---
 
@@ -779,6 +807,8 @@ imagem. Para ver os modelos disponíveis no seu workspace, rode `databricks serv
 | `403 ... no longer available. Use Unity Catalog model services` | Use `system.ai.<modelo>` em `modelo_ia` (em workspaces antigos, o inverso: `databricks-<modelo>`) |
 | `the input endpointName should be a foldable STRING` | O endpoint do `ai_query` precisa ser literal; o notebook já trata isso |
 | `ai_parse_document` não encontrado | Requer runtime 17.3+. O Serverless já atende; em cluster clássico, atualize o DBR |
+| `PERMISSION_DENIED: Access to this model is disabled for your workspace` no `ai_parse_document` | O Databricks desativou a função no workspace (comum no Free Edition, por verificação de conta). O pipeline segue lendo só a imagem (`IMAGEM_SEM_OCR`). Para voltar ao OCR, verifique a conta ou fale com o suporte; quando a função voltar, o OCR é retomado sem mudar o código |
+| Nenhum e-mail de resumo chegou | Nenhum cupom foi processado na hora, o alerta está pausado, ou o e-mail caiu no spam (remetente Databricks) |
 | Catálogo não pode ser criado | `--var catalog=workspace` |
 | `Google Drive não configurado` no log | O segredo `cupons_fiscais/gdrive_service_account` não existe ([passo 3](#passo-3--guarde-a-chave-no-databricks-secrets)) |
 | `Pasta 'Cupons' não encontrada no Google Drive` | Compartilhe a pasta com o e-mail da conta de serviço |
@@ -804,6 +834,7 @@ em hora ativo e o dashboard e o Genie publicados.
 |---|---|
 | Cupom NFC-e sintético com 7 itens (PNG) | ✅ `OK`: itens, chave de 44 dígitos, CNPJ, data, subtotal, desconto, total, forma de pagamento e categorias corretos |
 | Foto sem conteúdo legível | ✅ OCR vazio → fallback `IMAGEM` → `ILEGIVEL`, sem travar o job |
+| `ai_parse_document` bloqueado no workspace (`PERMISSION_DENIED`) | ✅ Foto lida só pela imagem (`IMAGEM_SEM_OCR`), `OK` com soma dos itens igual ao total; job concluído |
 | Mesma foto com outro nome (`.PNG` maiúsculo) | ✅ Deduplicada pelo hash e arquivada como `DUPLICADO` |
 | Cupons reais de supermercado (2 estabelecimentos, até 48 itens) | ✅ `OK`, com soma dos itens igual ao total e descontos por item tratados corretamente |
 | Cupom longo comprimido pelo WhatsApp | ⚠️ Itens errados detectados pela `flag_divergencia_valor`; resolvido com uma foto em resolução maior |
@@ -820,6 +851,7 @@ em hora ativo e o dashboard e o Genie publicados.
 - A normalização de produtos é feita pelo LLM. Variações de nome entre meses podem separar o mesmo produto em duas linhas na evolução de preços.
 - A variação de preço compara com a compra anterior **no mesmo estabelecimento**, então só aparece a partir da segunda compra do produto ali.
 - O espaço Genie é criado pela CLI e não faz parte do bundle.
+- No modo `IMAGEM_SEM_OCR`, a leitura depende só da foto: nomes de produtos podem vir com erros de grafia (ex.: "COCA CULA"), e PDFs não são lidos.
 
 ---
 
@@ -836,6 +868,7 @@ em hora ativo e o dashboard e o Genie publicados.
 | 7 | **Pipeline 100% na nuvem**: download e arquivamento pela API do Google Drive com conta de serviço; target `prod` com agendamento de hora em hora |
 | 8 | **Dashboard AI/BI** versionado e publicado pelo bundle |
 | 9 | **Espaço Genie** com sinônimos, exemplos e instruções, ligado ao dashboard |
+| 10 | **Resiliência e notificações**: contorno para `ai_parse_document` bloqueado (`IMAGEM_SEM_OCR`), e-mail de falha do job e SQL Alert com o resumo de leitura dos cupons |
 
 ---
 

@@ -35,6 +35,60 @@ resources:
       dataset_catalog: ${var.catalog}
       dataset_schema: gold
 
+  # E-mail com o resumo dos cupons lidos (como cada um foi lido, status e se precisa conferir).
+  # Avalia de hora em hora aos 40 minutos, cobrindo o que foi processado nos 60 minutos anteriores:
+  # o job começa na hora cheia, então cada cupom aparece em exatamente um e-mail.
+  alerts:
+    resumo_leitura_cupons:
+      display_name: "Cupons fiscais — resumo de leitura"
+      warehouse_id: ${var.warehouse_id}
+      query_text: |
+        SELECT c.file_name                                       AS arquivo,
+               coalesce(c.nome_estabelecimento, '-')             AS estabelecimento,
+               date_format(c.data_emissao, 'dd/MM/yyyy HH:mm')   AS emissao,
+               c.valor_total                                     AS total,
+               c.qtd_itens                                       AS itens,
+               CASE c.metodo_extracao
+                 WHEN 'TEXTO+IMAGEM'   THEN 'OCR + foto'
+                 WHEN 'TEXTO'          THEN 'Texto do PDF'
+                 WHEN 'IMAGEM'         THEN 'Só foto (OCR vazio)'
+                 WHEN 'IMAGEM_SEM_OCR' THEN 'Só foto (OCR bloqueado no workspace)'
+                 ELSE 'Não lido'
+               END                                               AS como_foi_lido,
+               c.status_extracao                                 AS status,
+               CASE WHEN c.status_extracao <> 'OK' OR c.flag_divergencia_valor
+                    THEN 'SIM' ELSE 'não' END                    AS conferir,
+               coalesce(c.mensagem_erro, '')                     AS mensagem,
+               count(*) OVER ()                                  AS cupons_lidos
+        FROM ${var.catalog}.silver.cupons_cabecalho c
+        WHERE c.processado_em >= current_timestamp() - INTERVAL 60 MINUTES
+        ORDER BY c.processado_em
+      evaluation:
+        comparison_operator: GREATER_THAN
+        source:
+          name: cupons_lidos
+          display: cupons_lidos
+        threshold:
+          value:
+            double_value: 0
+        empty_result_state: OK
+        notification:
+          notify_on_ok: false
+          retrigger_seconds: 1
+          subscriptions:
+            - user_email: ${workspace.current_user.userName}
+      custom_summary: "Cupons fiscais: {{QUERY_RESULT_VALUE}} cupom(ns) lido(s)"
+      custom_description: |
+        Cupons processados pelo pipeline na última hora:
+
+        {{QUERY_RESULT_TABLE}}
+
+        "conferir = SIM" indica status diferente de OK ou soma dos itens diferente do total.
+      schedule:
+        quartz_cron_schedule: "0 40 * * * ?"
+        timezone_id: America/Sao_Paulo
+        pause_status: ${var.status_agendamento}
+
   jobs:
     cupons_fiscais_pipeline:
       name: cupons_fiscais_pipeline
@@ -42,6 +96,13 @@ resources:
         Google Drive -> Volume -> Bronze (Auto Loader) -> Silver (ai_parse_document + ai_query)
         -> Gold (tabelas para AI/BI Dashboards) -> testes de qualidade -> arquivamento (Volume e Drive).
       max_concurrent_runs: 1
+      # E-mail quando uma execução falhar (vai para o usuário que fez o deploy; nada fica fixo no código)
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      notification_settings:
+        no_alert_for_skipped_runs: true
+        no_alert_for_canceled_runs: true
       schedule:
         quartz_cron_expression: ${var.agendamento}
         timezone_id: America/Sao_Paulo

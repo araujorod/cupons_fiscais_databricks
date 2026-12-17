@@ -91,7 +91,13 @@ FROM silver.cupons_cabecalho WHERE flag_divergencia_valor
 
 UNION ALL
 SELECT 'silver.cabecalho: valores negativos', true, count(*)
-FROM silver.cupons_cabecalho WHERE valor_total < 0 OR valor_desconto < 0;
+FROM silver.cupons_cabecalho WHERE valor_total < 0 OR valor_desconto < 0
+
+-- Modo degradado: fotos lidas só pela imagem porque o ai_parse_document estava indisponível
+UNION ALL
+SELECT 'silver.cabecalho: foto lida sem OCR (ai_parse_document bloqueado) nas últimas 24h', false, count(*)
+FROM silver.cupons_cabecalho
+WHERE metodo_extracao = 'IMAGEM_SEM_OCR' AND processado_em >= current_timestamp() - INTERVAL 24 HOURS;
 
 -- COMMAND ----------
 
