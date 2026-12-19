@@ -22,8 +22,8 @@ saber que ficou pronto. Esforço estimado: **P** = até 1 h · **M** = meio dia 
 | # | Item | Esforço | O que fazer | Pronto quando |
 |---|---|---|---|---|
 | 1.1 | ~~Licença~~ ✅ MIT, feito em 18/12/2026 | P | Escolher a licença (sugestão: MIT), criar `LICENSE` e atualizar a seção 24 do README | Arquivo `LICENSE` na raiz |
-| 1.2 | E-mail dos commits | P | Decidir se o e-mail pessoal fica no histórico. Se não: `git config user.email <id>+<usuario>@users.noreply.github.com` daqui para a frente. Trocar nos commits antigos exige `git filter-repo` e *force push* | Decisão tomada e aplicada |
-| 1.3 | ID do Genie no dashboard | P | Decidir entre manter o ID em `dashboards/financas_cupons.lvdash.json` (não é segredo) ou versionar o JSON sem ele e gerá-lo com o ID só no deploy | Decisão tomada |
+| 1.2 | ~~E-mail dos commits~~ ✅ noreply do GitHub em todo o histórico, feito em 18/12/2026 | P | Decidir se o e-mail pessoal fica no histórico. Se não: `git config user.email <id>+<usuario>@users.noreply.github.com` daqui para a frente. Trocar nos commits antigos exige `git filter-repo` e *force push* | Decisão tomada e aplicada |
+| 1.3 | ~~ID do Genie no dashboard~~ ✅ mantido no JSON (não é segredo), decidido em 18/12/2026 | P | Decidir entre manter o ID em `dashboards/financas_cupons.lvdash.json` (não é segredo) ou versionar o JSON sem ele e gerá-lo com o ID só no deploy | Decisão tomada |
 | 1.4 | CI básico | M | GitHub Actions com `databricks bundle validate`, um lint Python (`ruff`) e testes de `gdrive_utils.py` (nomes, detecção de HEIC) | Selo verde no README |
 | 1.5 | Imagens no README | P | Capturas de tela do dashboard e do Genie **com dados fictícios** | Seção 13/14 com imagens |
 | 1.6 | Tornar público | P | *Settings → Change visibility* no GitHub, depois de 1.1 a 1.3 | Repositório público |
