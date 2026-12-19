@@ -901,8 +901,8 @@ Contribuições são bem-vindas: abra uma *issue* descrevendo o problema ou a id
 
 ## 24. Licença
 
-Defina a licença antes de publicar (por exemplo, [MIT](https://choosealicense.com/licenses/mit/)) e adicione o
-arquivo `LICENSE` na raiz do repositório.
+Distribuído sob a licença [MIT](https://choosealicense.com/licenses/mit/). O texto completo está no arquivo
+[`LICENSE`](LICENSE).
 
 Este projeto não tem vínculo com a Databricks, o Google ou a Receita Federal/SEFAZ. As marcas citadas pertencem
 aos seus respectivos donos.
