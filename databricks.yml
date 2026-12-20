@@ -93,7 +93,7 @@ resources:
     cupons_fiscais_pipeline:
       name: cupons_fiscais_pipeline
       description: >-
-        Google Drive -> Volume -> Bronze (Auto Loader) -> Silver (ai_parse_document + ai_query)
+        Verifica arquivos novos -> Google Drive -> Volume -> Bronze (Auto Loader) -> Silver (ai_parse_document + ai_query)
         -> Gold (tabelas para AI/BI Dashboards) -> testes de qualidade -> arquivamento (Volume e Drive).
       max_concurrent_runs: 1
       # E-mail quando uma execução falhar (vai para o usuário que fez o deploy; nada fica fixo no código)
@@ -115,6 +115,9 @@ resources:
           default: ${var.modelo_ia}
         - name: reprocessar_erros
           default: "false"
+        # true: roda o pipeline inteiro mesmo sem arquivo novo (ex.: depois de apagar um cupom da Silver)
+        - name: forcar_execucao
+          default: "false"
         - name: max_cupons
           default: "200"
         - name: gdrive_pasta
@@ -123,7 +126,24 @@ resources:
           default: ""
       # Sem cluster definido: todas as tasks rodam em compute Serverless
       tasks:
+        # Só segue se houver foto/PDF novo na pasta do Drive ou pendente no Volume
+        # (ou se forcar_execucao/reprocessar_erros = true). Sem arquivo, a execução termina aqui com sucesso.
+        - task_key: verificar_arquivos
+          notebook_task:
+            notebook_path: ./src/00a_verificar_arquivos.py
+
+        - task_key: tem_arquivos
+          depends_on:
+            - task_key: verificar_arquivos
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.verificar_arquivos.values.executar}}"
+            right: "true"
+
         - task_key: setup_unity_catalog
+          depends_on:
+            - task_key: tem_arquivos
+              outcome: "true"
           notebook_task:
             notebook_path: ./src/00_setup_unity_catalog.sql
 

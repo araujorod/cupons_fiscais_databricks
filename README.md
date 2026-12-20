@@ -131,10 +131,13 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    S[00 setup_unity_catalog] --> D[00b baixar_google_drive] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
+    V[00a verificar_arquivos] --> C{tem_arquivos?} -->|sim| S[00 setup_unity_catalog] --> D[00b baixar_google_drive] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
 ```
 
-Um único job, `cupons_fiscais_pipeline`, executa as 7 tarefas em sequência:
+Um único job, `cupons_fiscais_pipeline`, executa as tarefas em sequência:
+- A primeira tarefa, `verificar_arquivos`, confere se há foto ou PDF novo na pasta `Cupons` do Drive (ou pendente no
+  Volume). Se não houver, a `condition_task` `tem_arquivos` encerra a execução com sucesso em segundos, sem ligar
+  OCR, IA, Gold, testes e arquivamento. Os parâmetros `forcar_execucao=true` e `reprocessar_erros=true` sempre liberam a execução.
 - O agendamento padrão é **de hora em hora** (fuso America/Sao_Paulo), e o job aceita apenas uma execução por vez (`max_concurrent_runs: 1`).
 - Cada tarefa é um notebook e roda em **compute Serverless**, então não há cluster para gerenciar.
 - O arquivamento só acontece se os testes de qualidade passarem.
@@ -176,6 +179,7 @@ cupons_fiscais_databricks/
 ├── databricks.yml                       # Asset Bundle: variáveis, job serverless, agendamento, e-mails, alerta, dashboard, target prod
 ├── .gitignore                           # Bloqueia imagens/PDF (dados pessoais), *.json (chaves) e .databricks/
 ├── src/
+│   ├── 00a_verificar_arquivos.py        # Primeira tarefa: só libera o pipeline se houver arquivo novo
 │   ├── 00_setup_unity_catalog.sql       # Catálogo, schemas, volumes e tabelas (idempotente)
 │   ├── 00b_baixar_google_drive.py       # Google Drive (API) → Volume; converte HEIC; controle por ID do Drive
 │   ├── gdrive_utils.py                  # Biblioteca: sessão, listar, baixar, mover/renomear, HEIC → JPEG
@@ -731,7 +735,8 @@ Na próxima execução agendada, a foto é lida e movida para `Cupons/Cupons_Lid
 |---|---|
 | Rodar agora | `databricks bundle run cupons_fiscais_pipeline --profile DEFAULT`, ou *Run now* no job |
 | Reprocessar falhas transitórias | `databricks bundle run cupons_fiscais_pipeline --params reprocessar_erros=true` |
-| Reprocessar um cupom específico | `DELETE FROM <catálogo>.silver.cupons_cabecalho WHERE file_name = '...'` e rode o job |
+| Reprocessar um cupom específico | `DELETE FROM <catálogo>.silver.cupons_cabecalho WHERE file_name = '...'` e rode com `--params forcar_execucao=true` |
+| Rodar sem arquivo novo (ex.: recalcular a Gold) | `databricks bundle run cupons_fiscais_pipeline --params forcar_execucao=true` |
 | Ver o que a IA leu | Colunas `texto_ocr` e `resposta_ia` de `silver.cupons_cabecalho` |
 | Conferir cupons suspeitos | `SELECT * FROM <catálogo>.silver.cupons_cabecalho WHERE flag_divergencia_valor` |
 | Trocar o modelo | `databricks bundle deploy --var modelo_ia=system.ai.<modelo>` |
@@ -769,7 +774,8 @@ Valores possíveis de "como foi lido": `OCR + foto` (normal), `Texto do PDF`, `S
 |---|---|---|
 | `catalog` | `${var.catalog}` | Catálogo |
 | `modelo_ia` | `${var.modelo_ia}` | Modelo |
-| `reprocessar_erros` | `false` | Reprocessa `ERRO_IA` e `JSON_INVALIDO` |
+| `reprocessar_erros` | `false` | Reprocessa `ERRO_IA` e `JSON_INVALIDO` (também libera a execução sem arquivo novo) |
+| `forcar_execucao` | `false` | Roda o pipeline inteiro mesmo sem arquivo novo no Drive/Volume |
 | `max_cupons` | `200` | Máximo de arquivos por execução (custo e cota) |
 | `gdrive_pasta` | `${var.gdrive_pasta}` | Pasta do Drive |
 | `gdrive_pasta_id` | vazio | ID da pasta, quando houver mais de uma com o mesmo nome |
