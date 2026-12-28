@@ -4,7 +4,7 @@ Sugestões levantadas até 16/12/2026, em ordem de prioridade. Cada item traz o 
 saber que ficou pronto. Esforço estimado: **P** = até 1 h · **M** = meio dia · **G** = 1 dia ou mais.
 
 > **Estado atual:** o pipeline roda em produção (job `cupons_fiscais_pipeline`, de hora em hora).
-> O dashboard AI/BI e o espaço Genie estão publicados. O repositório no GitHub está **privado**.
+> O dashboard AI/BI e o espaço Genie estão publicados. O repositório no GitHub está **público**.
 
 ---
 
@@ -26,7 +26,7 @@ saber que ficou pronto. Esforço estimado: **P** = até 1 h · **M** = meio dia 
 | 1.3 | ~~ID do Genie no dashboard~~ ✅ mantido no JSON (não é segredo), decidido em 18/12/2026 | P | Decidir entre manter o ID em `dashboards/financas_cupons.lvdash.json` (não é segredo) ou versionar o JSON sem ele e gerá-lo com o ID só no deploy | Decisão tomada |
 | 1.4 | CI básico | M | GitHub Actions com `databricks bundle validate`, um lint Python (`ruff`) e testes de `gdrive_utils.py` (nomes, detecção de HEIC) | Selo verde no README |
 | 1.5 | Imagens no README | P | Capturas de tela do dashboard e do Genie **com dados fictícios** | Seção 13/14 com imagens |
-| 1.6 | Tornar público | P | *Settings → Change visibility* no GitHub, depois de 1.1 a 1.3 | Repositório público |
+| 1.6 | ~~Tornar público~~ ✅ público, conferido em 28/12/2026 | P | *Settings → Change visibility* no GitHub, depois de 1.1 a 1.3 | Repositório público |
 
 ## Fase 2 · Qualidade da extração e dos dados
 
