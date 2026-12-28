@@ -93,6 +93,50 @@ UNION ALL
 SELECT 'silver.cabecalho: valores negativos', true, count(*)
 FROM silver.cupons_cabecalho WHERE valor_total < 0 OR valor_desconto < 0
 
+-- Fornecedores
+UNION ALL
+SELECT 'silver.fornecedores: cnpj duplicado', true, count(*)
+FROM (SELECT cnpj FROM silver.fornecedores GROUP BY cnpj HAVING count(*) > 1)
+
+UNION ALL
+SELECT 'silver.fornecedores: cnpj com dígito verificador inválido', true, count(*)
+FROM silver.fornecedores WHERE NOT silver.cnpj_valido(cnpj)
+
+UNION ALL
+SELECT 'gold.vw_cupons_validos: CNPJ com mais de um nome de estabelecimento', true, count(*)
+FROM (SELECT cnpj_emitente FROM gold.vw_cupons_validos WHERE cnpj_emitente IS NOT NULL
+      GROUP BY cnpj_emitente HAVING count(DISTINCT estabelecimento) > 1)
+
+UNION ALL
+SELECT 'silver.cabecalho: cupom OK sem CNPJ confiável (nem pela chave de acesso)', false, count(*)
+FROM silver.cupons_cabecalho
+WHERE status_extracao = 'OK' AND silver.cnpj_do_cupom(cnpj_emitente, chave_acesso) IS NULL
+
+UNION ALL
+SELECT 'silver.cabecalho: chave de acesso com dígito verificador inválido', false, count(*)
+FROM silver.cupons_cabecalho
+WHERE chave_acesso IS NOT NULL AND NOT silver.chave_acesso_valida(chave_acesso)
+
+UNION ALL
+SELECT 'silver.vw_fornecedores: fornecedor sem cadastro da Receita (nome vem do cupom)', false, count(*)
+FROM silver.vw_fornecedores WHERE origem_nome IN ('CUPOM', 'NENHUM')
+
+-- Dicionário de produtos
+UNION ALL
+SELECT 'silver.produtos_dicionario: chave_produto duplicada', true, count(*)
+FROM (SELECT chave_produto FROM silver.produtos_dicionario GROUP BY chave_produto HAVING count(*) > 1)
+
+UNION ALL
+SELECT 'silver.itens: item sem produto no dicionário', true, count(*)
+FROM silver.vw_itens_produto p
+LEFT ANTI JOIN silver.produtos_dicionario d ON d.chave_produto = p.chave_produto
+
+UNION ALL
+SELECT 'silver.produtos_ajuste_manual: ajuste que não corresponde a nenhum produto', false, count(*)
+FROM silver.produtos_ajuste_manual a
+WHERE NOT EXISTS (SELECT 1 FROM silver.produtos_dicionario d
+                  WHERE d.chave_produto = a.de OR d.produto_auto = a.de)
+
 -- Modo degradado: fotos lidas só pela imagem porque o ai_parse_document estava indisponível
 UNION ALL
 SELECT 'silver.cabecalho: foto lida sem OCR (ai_parse_document bloqueado) nas últimas 24h', false, count(*)

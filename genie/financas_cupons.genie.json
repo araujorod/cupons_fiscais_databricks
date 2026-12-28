@@ -15,6 +15,12 @@
         ]
       },
       {
+        "id": "378815cba050475ffaa7876826e4936b",
+        "question": [
+          "Em quais lojas eu compro e em que cidade?"
+        ]
+      },
+      {
         "id": "3d072fb919958fcd8f3c7b6538973ce0",
         "question": [
           "Em qual mercado eu mais gastei?"
@@ -60,7 +66,7 @@
           {
             "column_name": "estabelecimento",
             "description": [
-              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita, um por CNPJ (nome fantasia ou razão social na Receita Federal)."
             ],
             "synonyms": [
               "loja",
@@ -100,7 +106,7 @@
           {
             "column_name": "produto",
             "description": [
-              "Nome padronizado do produto (MAIÚSCULAS, sem acento: TIPO VARIANTE TAMANHO MARCA)."
+              "Nome canônico do produto no dicionário (MAIÚSCULAS, sem acento), igual para o mesmo código de barras ou código da loja."
             ],
             "synonyms": [
               "item",
@@ -129,6 +135,136 @@
         ]
       },
       {
+        "identifier": "cupons_fiscais_databricks.gold.fornecedores",
+        "column_configs": [
+          {
+            "column_name": "atividade",
+            "description": [
+              "Atividade principal (CNAE) na Receita, ex.: supermercados, postos de combustível."
+            ],
+            "synonyms": [
+              "ramo",
+              "segmento",
+              "tipo de loja"
+            ]
+          },
+          {
+            "column_name": "cnpj",
+            "description": [
+              "CNPJ completo do estabelecimento (chave), 14 posições. Cada filial tem o seu."
+            ],
+            "synonyms": [
+              "cnpj"
+            ]
+          },
+          {
+            "column_name": "cnpj_raiz",
+            "description": [
+              "8 primeiras posições do CNPJ: iguais para todas as filiais da mesma empresa/rede."
+            ],
+            "synonyms": [
+              "rede",
+              "empresa"
+            ]
+          },
+          {
+            "column_name": "estabelecimento",
+            "description": [
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita, um por CNPJ (nome fantasia ou razão social na Receita Federal)."
+            ],
+            "synonyms": [
+              "loja",
+              "mercado",
+              "supermercado",
+              "local"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "matriz_filial",
+            "exclude": true
+          },
+          {
+            "column_name": "municipio",
+            "description": [
+              "Cidade do estabelecimento."
+            ],
+            "synonyms": [
+              "cidade"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "nome_fantasia",
+            "exclude": true
+          },
+          {
+            "column_name": "origem_nome",
+            "exclude": true
+          },
+          {
+            "column_name": "primeira_compra",
+            "description": [
+              "Data da primeira compra registrada."
+            ]
+          },
+          {
+            "column_name": "qtd_cupons",
+            "description": [
+              "Quantidade de cupons (compras) no estabelecimento."
+            ],
+            "synonyms": [
+              "compras",
+              "visitas"
+            ]
+          },
+          {
+            "column_name": "razao_social",
+            "description": [
+              "Razão social na Receita Federal."
+            ],
+            "synonyms": [
+              "nome oficial",
+              "empresa"
+            ]
+          },
+          {
+            "column_name": "situacao_cadastral",
+            "exclude": true
+          },
+          {
+            "column_name": "total_gasto",
+            "description": [
+              "Total pago (após descontos) em todas as compras no estabelecimento."
+            ],
+            "synonyms": [
+              "gasto",
+              "valor pago"
+            ]
+          },
+          {
+            "column_name": "uf",
+            "description": [
+              "Estado do estabelecimento."
+            ],
+            "synonyms": [
+              "estado"
+            ]
+          },
+          {
+            "column_name": "ultima_compra",
+            "description": [
+              "Data da compra mais recente."
+            ],
+            "synonyms": [
+              "última vez"
+            ]
+          }
+        ]
+      },
+      {
         "identifier": "cupons_fiscais_databricks.gold.gastos_mensais",
         "column_configs": [
           {
@@ -140,7 +276,7 @@
           {
             "column_name": "estabelecimento",
             "description": [
-              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita, um por CNPJ (nome fantasia ou razão social na Receita Federal)."
             ],
             "synonyms": [
               "loja",
@@ -250,6 +386,19 @@
         "identifier": "cupons_fiscais_databricks.gold.vw_cupons_validos",
         "column_configs": [
           {
+            "column_name": "cnpj_emitente",
+            "description": [
+              "CNPJ do estabelecimento (corrigido pela chave de acesso), 14 posições."
+            ],
+            "synonyms": [
+              "cnpj"
+            ]
+          },
+          {
+            "column_name": "cnpj_emitente_lido",
+            "exclude": true
+          },
+          {
             "column_name": "cupom_id",
             "description": [
               "Identificador único do cupom (chave de acesso ou hash da foto)."
@@ -268,7 +417,7 @@
           {
             "column_name": "estabelecimento",
             "description": [
-              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita, um por CNPJ (nome fantasia ou razão social na Receita Federal)."
             ],
             "synonyms": [
               "loja",
@@ -380,6 +529,14 @@
             "enable_entity_matching": true
           },
           {
+            "column_name": "chave_produto",
+            "exclude": true
+          },
+          {
+            "column_name": "cnpj_emitente",
+            "exclude": true
+          },
+          {
             "column_name": "codigo_produto",
             "exclude": true
           },
@@ -399,7 +556,7 @@
           {
             "column_name": "estabelecimento",
             "description": [
-              "Nome do estabelecimento (mercado, loja) onde a compra foi feita."
+              "Nome do estabelecimento (mercado, loja) onde a compra foi feita, um por CNPJ (nome fantasia ou razão social na Receita Federal)."
             ],
             "synonyms": [
               "loja",
@@ -427,7 +584,7 @@
           {
             "column_name": "produto",
             "description": [
-              "Nome padronizado do produto (MAIÚSCULAS, sem acento: TIPO VARIANTE TAMANHO MARCA)."
+              "Nome canônico do produto no dicionário (MAIÚSCULAS, sem acento), igual para o mesmo código de barras ou código da loja."
             ],
             "synonyms": [
               "item",
@@ -469,7 +626,7 @@
       {
         "id": "e1403d6e7f5e9a4b9090db9056e5b08a",
         "content": [
-          "## PURPOSE\n- Finanças pessoais a partir de cupons fiscais de supermercado (NFC-e/SAT) lidos por IA. Usuário: o dono dos cupons, sem conhecimento técnico.\n\n## DISAMBIGUATION\n- \"Gasto\", \"quanto gastei\" = valor pago após descontos: gastos_mensais.total_gasto ou vw_cupons_validos.valor_total.\n- Gasto por categoria vem dos itens (antes dos descontos do cupom), por isso soma um pouco mais que o valor pago; avise quando comparar os dois.\n- \"Este mês\"/\"último mês\" = maior mes_referencia com dados, não necessariamente o mês corrente.\n- Para procurar um produto pelo nome, use ILIKE no produto padronizado (maiúsculas, sem acento).\n\n## DATA QUALITY NOTES\n- variacao_percentual e percentual_participacao já estão em % (0-100), não divida por 100.\n- variacao_percentual é nula quando é a primeira compra do produto naquele estabelecimento.\n\n## Instructions you must follow when providing summaries\n- Responda em português do Brasil e mostre valores em R$ com 2 casas decimais.\n- Diga o período (meses) considerado na resposta."
+          "## PURPOSE\n- Finanças pessoais a partir de cupons fiscais de supermercado (NFC-e/SAT) lidos por IA. Usuário: o dono dos cupons, sem conhecimento técnico.\n\n## DISAMBIGUATION\n- \"Gasto\", \"quanto gastei\" = valor pago após descontos: gastos_mensais.total_gasto ou vw_cupons_validos.valor_total.\n- Gasto por categoria vem dos itens (antes dos descontos do cupom), por isso soma um pouco mais que o valor pago; avise quando comparar os dois.\n- \"Este mês\"/\"último mês\" = maior mes_referencia com dados, não necessariamente o mês corrente.\n- Para procurar um produto pelo nome, use ILIKE no produto padronizado (maiúsculas, sem acento).\n- \"Loja\", \"mercado\", \"fornecedor\" = estabelecimento. Dados da loja (cidade, atividade, CNPJ) ficam em fornecedores, ligada aos cupons por cnpj_emitente = cnpj.\n- \"Rede\" (todas as filiais de uma empresa) = agrupar por cnpj_raiz em fornecedores.\n\n## DATA QUALITY NOTES\n- variacao_percentual e percentual_participacao já estão em % (0-100), não divida por 100.\n- variacao_percentual é nula quando é a primeira compra do produto naquele estabelecimento.\n\n## Instructions you must follow when providing summaries\n- Responda em português do Brasil e mostre valores em R$ com 2 casas decimais.\n- Diga o período (meses) considerado na resposta."
         ]
       }
     ],
@@ -490,6 +647,15 @@
         ],
         "sql": [
           "SELECT mes_referencia, SUM(total_gasto) AS total_gasto, SUM(qtd_cupons) AS cupons FROM cupons_fiscais_databricks.gold.gastos_mensais GROUP BY mes_referencia ORDER BY mes_referencia"
+        ]
+      },
+      {
+        "id": "b57fbdd91aa96f8f8aafd1628c6cb41d",
+        "question": [
+          "Em quais lojas eu mais gastei?"
+        ],
+        "sql": [
+          "SELECT f.estabelecimento, f.municipio, f.atividade, f.qtd_cupons, f.total_gasto, f.ultima_compra FROM cupons_fiscais_databricks.gold.fornecedores f WHERE f.qtd_cupons > 0 ORDER BY f.total_gasto DESC"
         ]
       },
       {
@@ -521,6 +687,21 @@
       }
     ],
     "join_specs": [
+      {
+        "id": "2b5453c393b74b6ac8a52a9c6fcc30c3",
+        "left": {
+          "identifier": "cupons_fiscais_databricks.gold.vw_cupons_validos",
+          "alias": "vw_cupons_validos"
+        },
+        "right": {
+          "identifier": "cupons_fiscais_databricks.gold.fornecedores",
+          "alias": "fornecedores"
+        },
+        "sql": [
+          "`vw_cupons_validos`.`cnpj_emitente` = `fornecedores`.`cnpj`",
+          "--rt=FROM_RELATIONSHIP_TYPE_MANY_TO_ONE--"
+        ]
+      },
       {
         "id": "f39ea8e046e069d0349d144e26de8382",
         "left": {

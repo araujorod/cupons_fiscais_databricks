@@ -113,7 +113,9 @@ flowchart LR
             D -->|Auto Loader<br/>binaryFile| E[(🥉 bronze.cupons_brutos)]
             E -->|ai_parse_document<br/>+ ai_query| F[(🥈 silver.cupons_cabecalho)]
             E --> G[(🥈 silver.cupons_itens)]
-            F & G --> V[[gold.vw_cupons_validos<br/>gold.vw_itens_validos]]
+            F & G --> DC[(🥈 silver.fornecedores<br/>silver.produtos_dicionario)]
+            F & G & DC --> V[[gold.vw_cupons_validos<br/>gold.vw_itens_validos]]
+            V --> FO[(🥇 fornecedores)]
             V --> H[(🥇 gastos_mensais)]
             V --> I[(🥇 gastos_por_categoria)]
             V --> J[(🥇 evolucao_preco_produtos)]
@@ -122,6 +124,7 @@ flowchart LR
     end
 
     B -->|API do Drive<br/>conta de serviço| D
+    R[🏛️ BrasilAPI<br/>dados da Receita] -->|1 consulta por CNPJ| DC
     D -.->|arquiva lidos| B
     H & I & J & V --> K[📊 Dashboard AI/BI]
     H & I & J & V --> L[💬 Genie]
@@ -131,7 +134,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    V[00a verificar_arquivos] --> C{tem_arquivos?} -->|sim| S[00 setup_unity_catalog] --> D[00b baixar_google_drive] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
+    V[00a verificar_arquivos] --> C{tem_arquivos?} -->|sim| S[00 setup_unity_catalog] --> D[00b baixar_google_drive] --> B[01 ingestao_bronze] --> SV[02 extracao_ia_silver] --> DS[03a dicionarios_silver] --> GD[03 modelagem_gold] --> T[testes_qualidade] --> A[04 arquivar_lidos]
 ```
 
 Um único job, `cupons_fiscais_pipeline`, executa as tarefas em sequência:
@@ -185,7 +188,8 @@ cupons_fiscais_databricks/
 │   ├── gdrive_utils.py                  # Biblioteca: sessão, listar, baixar, mover/renomear, HEIC → JPEG
 │   ├── 01_ingestao_gdrive_bronze.py     # Auto Loader binaryFile → bronze.cupons_brutos (MERGE por hash)
 │   ├── 02_extracao_ia_silver.py         # OCR + IA + validação → silver.cupons_cabecalho / cupons_itens
-│   ├── 03_modelagem_analitica_gold.sql  # Views base + 3 tabelas Gold
+│   ├── 03a_dicionarios_silver.py        # Fornecedores (CNPJ corrigido + BrasilAPI) e dicionário de produtos
+│   ├── 03_modelagem_analitica_gold.sql  # Views base + 4 tabelas Gold
 │   └── 04_arquivar_lidos.py             # Move os lidos para Cupons_Lidos no Volume e no Drive
 ├── tests/
 │   └── test_data_quality.sql            # Regras de qualidade (bloqueantes e informativas)
@@ -216,8 +220,15 @@ Assim, eles são legíveis no Git, rodam como tasks de job e podem ser importado
 | `silver` | `cupons_cabecalho` | Tabela Delta | Uma linha por arquivo processado, **inclusive com erro** |
 | `silver` | `cupons_itens` | Tabela Delta | Itens dos cupons |
 | `silver` | `stg_extracao_parse`, `stg_extracao_ia` | Tabelas Delta | Staging da última execução (auditoria/depuração) |
+| `silver` | `fornecedores` | Tabela Delta | Cadastro de cada CNPJ na Receita Federal (via BrasilAPI), consultado uma única vez |
+| `silver` | `vw_fornecedores` | View | Um fornecedor por CNPJ com o nome de exibição |
+| `silver` | `produtos_dicionario` | Tabela Delta | Um produto por chave (GTIN, código da loja ou descrição) com o nome canônico; recriada a cada execução |
+| `silver` | `vw_itens_produto` | View | A chave de produto de cada item |
+| `silver` | `vw_produtos_sugestoes` | View | Pares de produtos com nomes parecidos para revisar (`ai_similarity` sob demanda) |
+| `silver` | `fornecedores_ajuste_manual`, `produtos_ajuste_manual` | Tabelas Delta | Correções feitas à mão (o pipeline nunca apaga) |
+| `silver` | `cnpj_valido`, `chave_acesso_valida`, `gtin_valido`, `cnpj_candidatos`, `cnpj_do_cupom`, `limpar_descricao` | Funções SQL | Dígitos verificadores, correção do CNPJ e limpeza de descrições |
 | `gold` | `vw_cupons_validos`, `vw_itens_validos` | Views | Base deduplicada para Gold, dashboard e Genie |
-| `gold` | `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos` | Tabelas Delta | Consumo analítico |
+| `gold` | `fornecedores`, `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos` | Tabelas Delta | Consumo analítico |
 
 ### `bronze.cupons_brutos`
 | Coluna | Tipo | Descrição |
@@ -363,9 +374,13 @@ erDiagram
 O nome do modelo é validado por regex e interpolado como literal no SQL, porque o `ai_query` exige um
 endpoint *foldable*.
 
+### 03a · `src/03a_dicionarios_silver.py`
+Corrige o CNPJ de cada cupom, consulta na BrasilAPI os CNPJs ainda sem cadastro e recria o dicionário de
+produtos ([seção 12](#fornecedores-e-dicionário-de-produtos)).
+
 ### 03 · `src/03_modelagem_analitica_gold.sql`
-Cria as views base (deduplicação por chave de acesso) e recria as três tabelas Gold com
-`CREATE OR REPLACE TABLE` ([seção 12](#12-camada-gold)).
+Cria as views base (deduplicação por chave de acesso, CNPJ corrigido, nomes de fornecedor e produto) e recria
+as quatro tabelas Gold com `CREATE OR REPLACE TABLE` ([seção 12](#12-camada-gold)).
 
 ### Testes · `tests/test_data_quality.sql`
 Executa as regras de qualidade e **falha o job** com `raise_error` se alguma regra bloqueante for violada
@@ -529,11 +544,36 @@ As informativas aparecem só no relatório, porque cupons reais têm arredondame
 
 ## 12. Camada Gold
 
+### Fornecedores e dicionário de produtos
+A IA lê o mesmo estabelecimento e o mesmo produto de jeitos diferentes em cada cupom ("UMB" e "VMB SUPERMERCADOS",
+"CENOURA" e "CENDURA", um CNPJ com um dígito a mais). O notebook `03a_dicionarios_silver` cria as referências
+que juntam essas leituras:
+
+- **CNPJ corrigido** (`silver.cnpj_do_cupom`): vale o CNPJ de dentro da chave de acesso, quando o dígito verificador
+  da chave confere; senão, o CNPJ lido, se os dígitos verificadores conferirem; senão, o CNPJ lido com um dígito a mais,
+  se tirar um dígito der um único CNPJ válido. Aceita o CNPJ alfanumérico que a Receita passou a emitir em 2026.
+- **Fornecedor** (`silver.vw_fornecedores`, chave = CNPJ completo): o nome de exibição vem, nesta ordem, do ajuste manual,
+  do nome fantasia ou da razão social na Receita (BrasilAPI) e do nome mais lido nos cupons. Filiais diferentes são
+  fornecedores diferentes; `cnpj_raiz` agrupa a rede.
+- **Produto** (`silver.produtos_dicionario`): cada item ganha uma chave. `GTIN:` para código de barras válido (um código
+  lido pela metade é ligado ao único código válido que termina com ele), `LOJA:` para o código interno da loja (junto
+  com a raiz do CNPJ) e `DESC:` para a descrição limpa, quando não há código. O nome canônico é a descrição mais lida
+  daquela chave, ou o ajuste manual.
+
 ### Views base
 - **`gold.vw_cupons_validos`**: cupons `OK` com data, deduplicados por `coalesce(chave_acesso, file_hash)`.
-  Acrescenta `cupom_id`, `estabelecimento` e `mes_referencia`.
-- **`gold.vw_itens_validos`**: itens desses cupons, com data, mês, estabelecimento e
-  `produto` (= `coalesce(descricao_normalizada, upper(descricao_produto))`).
+  Acrescenta `cupom_id`, `estabelecimento` (nome do fornecedor) e `mes_referencia`. `cnpj_emitente` é o CNPJ
+  corrigido; o lido pela IA fica em `cnpj_emitente_lido`.
+- **`gold.vw_itens_validos`**: itens desses cupons, com data, mês, estabelecimento, `chave_produto` e
+  `produto` (nome canônico do dicionário).
+
+### `gold.fornecedores`
+| Coluna | Descrição |
+|---|---|
+| `cnpj`, `cnpj_raiz` | CNPJ completo (chave) e raiz da empresa |
+| `estabelecimento`, `origem_nome` | Nome de exibição e de onde ele veio (`MANUAL`, `RECEITA_NOME_FANTASIA`, `RECEITA_RAZAO_SOCIAL`, `CUPOM`) |
+| `razao_social`, `nome_fantasia`, `municipio`, `uf`, `atividade`, `situacao_cadastral`, `matriz_filial` | Dados públicos da Receita |
+| `qtd_cupons`, `total_gasto`, `primeira_compra`, `ultima_compra` | O que foi comprado ali |
 
 ### `gold.gastos_mensais`
 | Coluna | Descrição |
@@ -616,19 +656,20 @@ O espaço Genie **"Finanças pessoais — cupons fiscais"** responde em portugu�
 como estas (as perguntas de exemplo aparecem na tela do Genie):
 
 > *"Quanto gastei este mês?"* · *"Em qual mercado eu mais gastei?"* · *"Qual categoria pesa mais no meu orçamento?"* ·
-> *"Quais produtos ficaram mais caros?"* · *"Quanto economizei com descontos?"* · *"Quais itens comprei na última compra?"*
+> *"Quais produtos ficaram mais caros?"* · *"Quanto economizei com descontos?"* · *"Quais itens comprei na última compra?"* ·
+> *"Em quais lojas eu compro e em que cidade?"*
 
 A configuração é gerada por `genie/gerar_genie_space.py` e segue as boas práticas de Genie:
 
 | Elemento | Configuração |
 |---|---|
-| Fontes (5) | `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos`, `vw_cupons_validos`, `vw_itens_validos` |
+| Fontes (6) | `fornecedores`, `gastos_mensais`, `gastos_por_categoria`, `evolucao_preco_produtos`, `vw_cupons_validos`, `vw_itens_validos` |
 | Descrições e sinônimos por coluna | Ex.: `estabelecimento` ↔ "loja", "mercado"; `variacao_percentual` ↔ "inflação", "aumento"; `forma_pagamento` ↔ "pix", "cartão" |
-| Entity matching / format assistance | Só nas colunas categóricas que o usuário cita: estabelecimento, categoria, produto, forma de pagamento |
-| Colunas ocultas | Técnicas e de auditoria: texto do OCR, resposta da IA, caminhos, modelo, status |
-| Join | `vw_cupons_validos.cupom_id = vw_itens_validos.cupom_id` (1:N) |
-| SQLs de exemplo (5, testados) | Gasto por mês, participação no último mês, produtos que subiram, histórico de um produto, maiores compras |
-| Instruções | "Gasto" = valor pago após descontos; "este mês" = último mês com dados; percentuais já em %; respostas em R$ com o período informado |
+| Entity matching / format assistance | Só nas colunas categóricas que o usuário cita: estabelecimento, categoria, produto, forma de pagamento, município |
+| Colunas ocultas | Técnicas e de auditoria: texto do OCR, resposta da IA, caminhos, modelo, status, CNPJ lido pela IA, chave do produto |
+| Joins | `vw_cupons_validos.cupom_id = vw_itens_validos.cupom_id` (1:N) e `vw_cupons_validos.cnpj_emitente = fornecedores.cnpj` (N:1) |
+| SQLs de exemplo (6, testados) | Gasto por mês, participação no último mês, produtos que subiram, histórico de um produto, lojas onde mais gastei, maiores compras |
+| Instruções | "Gasto" = valor pago após descontos; "este mês" = último mês com dados; "loja"/"fornecedor" = estabelecimento, "rede" = `cnpj_raiz`; percentuais já em %; respostas em R$ com o período informado |
 
 O espaço Genie **não** faz parte do bundle. Ele é criado e atualizado pela CLI (passo 6 da [instalação](#15-instalação)).
 Depois de criado, o dashboard pode exibir o botão **Ask Genie** ligado a ele.
@@ -710,6 +751,7 @@ databricks bundle deploy --profile DEFAULT
 ```
 Para atualizar o espaço depois de editar o gerador, gere de novo o JSON e rode
 `databricks genie update-space <space_id> --json @genie_update.json`, com `{"serialized_space": "..."}` no arquivo.
+A API exige as listas ordenadas por `id` (tabelas por `identifier`); o gerador já faz isso.
 
 ---
 
@@ -738,6 +780,9 @@ Na próxima execução agendada, a foto é lida e movida para `Cupons/Cupons_Lid
 | Reprocessar um cupom específico | `DELETE FROM <catálogo>.silver.cupons_cabecalho WHERE file_name = '...'` e rode com `--params forcar_execucao=true` |
 | Rodar sem arquivo novo (ex.: recalcular a Gold) | `databricks bundle run cupons_fiscais_pipeline --params forcar_execucao=true` |
 | Ver o que a IA leu | Colunas `texto_ocr` e `resposta_ia` de `silver.cupons_cabecalho` |
+| Corrigir o nome de um fornecedor | `INSERT INTO <catálogo>.silver.fornecedores_ajuste_manual VALUES ('<cnpj>', '<nome>', '<motivo>', current_timestamp())` e rode com `--params forcar_execucao=true` |
+| Unir dois nomes do mesmo produto | `INSERT INTO <catálogo>.silver.produtos_ajuste_manual VALUES ('<produto_auto ou chave_produto>', '<nome canônico>', '<motivo>', current_timestamp())` e rode com `--params forcar_execucao=true` |
+| Ver produtos com nomes parecidos | `SELECT * FROM <catálogo>.silver.vw_produtos_sugestoes WHERE similaridade >= 0.85 ORDER BY similaridade DESC` (usa `ai_similarity` só nessa consulta) |
 | Conferir cupons suspeitos | `SELECT * FROM <catálogo>.silver.cupons_cabecalho WHERE flag_divergencia_valor` |
 | Trocar o modelo | `databricks bundle deploy --var modelo_ia=system.ai.<modelo>` |
 | Mudar o agendamento | `databricks bundle deploy --var agendamento="0 0 7 * * ?"` (diário às 7h) |
@@ -779,6 +824,7 @@ Valores possíveis de "como foi lido": `OCR + foto` (normal), `Texto do PDF`, `S
 | `max_cupons` | `200` | Máximo de arquivos por execução (custo e cota) |
 | `gdrive_pasta` | `${var.gdrive_pasta}` | Pasta do Drive |
 | `gdrive_pasta_id` | vazio | ID da pasta, quando houver mais de uma com o mesmo nome |
+| `consultar_brasilapi` | `true` | `false` desliga a consulta dos CNPJs na BrasilAPI (o nome vem dos cupons e dos ajustes manuais) |
 
 ### Segredos
 | Escopo | Chave | Conteúdo |
@@ -798,6 +844,9 @@ imagem. Para ver os modelos disponíveis no seu workspace, rode `databricks serv
 - **Execução ociosa:** uma execução sem fotos novas leva de 1 a 2 minutos de compute serverless.
 - **Segredos:** a chave da conta de serviço fica apenas no **Databricks Secrets**, nunca no código. O `.gitignore` bloqueia `*.json`; as exceções são só os arquivos de dashboard e Genie, que não contêm credenciais.
 - **Menor privilégio:** a conta de serviço só enxerga a pasta compartilhada com ela.
+- **BrasilAPI:** o job envia à API pública [brasilapi.com.br](https://brasilapi.com.br) o CNPJ de cada loja nova, uma única vez,
+  o que revela ao serviço em quais lojas você compra. Só os dados da empresa são gravados: sócios, e-mail e telefone
+  ficam de fora. Para não consultar, rode com `consultar_brasilapi=false`.
 - **Dados pessoais:** cupons podem conter CPF, endereço e hábitos de consumo.
   - o `.gitignore` impede versionar qualquer `.jpg/.jpeg/.png/.heic/.pdf`;
   - os dados ficam no seu workspace, sob as permissões do Unity Catalog;
@@ -854,7 +903,7 @@ em hora ativo e o dashboard e o Genie publicados.
 
 ### Limitações conhecidas
 - A qualidade da extração depende da foto: cupons longos precisam de boa resolução.
-- A normalização de produtos é feita pelo LLM. Variações de nome entre meses podem separar o mesmo produto em duas linhas na evolução de preços.
+- A normalização de produtos é feita pelo LLM e o dicionário junta as leituras pelo código. Um produto sem código, ou com o código lido errado, ainda pode aparecer com dois nomes: veja `silver.vw_produtos_sugestoes` e use `silver.produtos_ajuste_manual`.
 - A variação de preço compara com a compra anterior **no mesmo estabelecimento**, então só aparece a partir da segunda compra do produto ali.
 - O espaço Genie é criado pela CLI e não faz parte do bundle.
 - No modo `IMAGEM_SEM_OCR`, a leitura depende só da foto: nomes de produtos podem vir com erros de grafia (ex.: "COCA CULA"), e PDFs não são lidos.
@@ -875,6 +924,7 @@ em hora ativo e o dashboard e o Genie publicados.
 | 8 | **Dashboard AI/BI** versionado e publicado pelo bundle |
 | 9 | **Espaço Genie** com sinônimos, exemplos e instruções, ligado ao dashboard |
 | 10 | **Resiliência e notificações**: contorno para `ai_parse_document` bloqueado (`IMAGEM_SEM_OCR`), e-mail de falha do job e SQL Alert com o resumo de leitura dos cupons |
+| 11 | **Fornecedores e dicionário de produtos**: CNPJ corrigido pelos dígitos verificadores e pela chave de acesso, cadastro pela BrasilAPI, um nome por CNPJ e nome canônico de produto por código de barras ou código da loja |
 
 ---
 
@@ -889,7 +939,8 @@ O plano detalhado, com prioridade, esforço e critério de pronto, está em [ROT
 - [x] Espaço Genie
 - [ ] Orçamento mensal por categoria, com alerta (Databricks SQL Alerts) ao ultrapassar o limite
 - [ ] Validação dos valores pela chave de acesso / QR Code no portal da SEFAZ
-- [ ] Dicionário de produtos para unificar variações de nome normalizado
+- [x] Dicionário de produtos para unificar variações de nome normalizado
+- [x] Cadastro de fornecedores pelo CNPJ (BrasilAPI)
 - [ ] Espaço Genie como recurso do bundle, quando suportado
 - [ ] Testes unitários das funções de `gdrive_utils.py` e CI no GitHub Actions (`bundle validate`)
 

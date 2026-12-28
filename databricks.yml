@@ -94,7 +94,7 @@ resources:
       name: cupons_fiscais_pipeline
       description: >-
         Verifica arquivos novos -> Google Drive -> Volume -> Bronze (Auto Loader) -> Silver (ai_parse_document + ai_query)
-        -> Gold (tabelas para AI/BI Dashboards) -> testes de qualidade -> arquivamento (Volume e Drive).
+        -> fornecedores (BrasilAPI) e dicionário de produtos -> Gold (tabelas para AI/BI Dashboards) -> testes de qualidade -> arquivamento (Volume e Drive).
       max_concurrent_runs: 1
       # E-mail quando uma execução falhar (vai para o usuário que fez o deploy; nada fica fixo no código)
       email_notifications:
@@ -124,6 +124,9 @@ resources:
           default: ${var.gdrive_pasta}
         - name: gdrive_pasta_id
           default: ""
+        # false: não consulta a BrasilAPI; o nome do fornecedor vem dos cupons e dos ajustes manuais
+        - name: consultar_brasilapi
+          default: "true"
       # Sem cluster definido: todas as tasks rodam em compute Serverless
       tasks:
         # Só segue se houver foto/PDF novo na pasta do Drive ou pendente no Volume
@@ -166,9 +169,16 @@ resources:
           notebook_task:
             notebook_path: ./src/02_extracao_ia_silver.py
 
-        - task_key: modelagem_gold
+        # Fornecedores (CNPJ corrigido + BrasilAPI) e dicionário de produtos usados pela Gold
+        - task_key: dicionarios_silver
           depends_on:
             - task_key: extracao_ia_silver
+          notebook_task:
+            notebook_path: ./src/03a_dicionarios_silver.py
+
+        - task_key: modelagem_gold
+          depends_on:
+            - task_key: dicionarios_silver
           notebook_task:
             notebook_path: ./src/03_modelagem_analitica_gold.sql
 

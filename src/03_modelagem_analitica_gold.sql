@@ -7,11 +7,16 @@
 -- MAGIC
 -- MAGIC | Objeto | Conteúdo |
 -- MAGIC |---|---|
--- MAGIC | `gold.vw_cupons_validos` | Cupons com status OK, sem duplicidade (mesmo cupom fotografado 2x) |
--- MAGIC | `gold.vw_itens_validos` | Itens dos cupons válidos, enriquecidos com data e estabelecimento |
+-- MAGIC | `gold.vw_cupons_validos` | Cupons com status OK, sem duplicidade (mesmo cupom fotografado 2x), com CNPJ corrigido e nome do fornecedor |
+-- MAGIC | `gold.vw_itens_validos` | Itens dos cupons válidos, com data, estabelecimento e nome canônico do produto (dicionário) |
+-- MAGIC | `gold.fornecedores` | Um fornecedor por CNPJ: nome, dados da Receita, cupons e total gasto |
 -- MAGIC | `gold.gastos_mensais` | Total gasto, descontos, nº de cupons e ticket médio por mês e estabelecimento |
 -- MAGIC | `gold.gastos_por_categoria` | Total e % de participação por categoria e mês |
 -- MAGIC | `gold.evolucao_preco_produtos` | Preço unitário mín/médio/máx por produto, estabelecimento e mês (inflação pessoal) |
+-- MAGIC
+-- MAGIC Fornecedores e produtos vêm do notebook `03a_dicionarios_silver`: `cnpj_emitente` é o CNPJ corrigido
+-- MAGIC (o lido pela IA fica em `cnpj_emitente_lido`), `estabelecimento` é o nome de exibição do fornecedor
+-- MAGIC e `produto` é o nome canônico do dicionário.
 
 -- COMMAND ----------
 
@@ -25,15 +30,24 @@ USE CATALOG IDENTIFIER('`' || :catalog || '`');
 
 -- Base: um cupom por chave de acesso. Se a chave não foi lida, o próprio arquivo (hash) é a chave.
 -- Em caso de duplicidade, fica o processamento mais recente.
+-- O CNPJ é corrigido pela chave de acesso e pelos dígitos verificadores (silver.cnpj_do_cupom);
+-- o nome vem do cadastro de fornecedores, para que um CNPJ tenha sempre um único nome.
 CREATE OR REPLACE VIEW gold.vw_cupons_validos
-COMMENT 'Cupons extraídos com sucesso (status OK), deduplicados por chave de acesso'
+COMMENT 'Cupons extraídos com sucesso (status OK), deduplicados por chave de acesso, com CNPJ corrigido'
 AS
+WITH cupons AS (
+  SELECT c.* EXCEPT (cnpj_emitente),
+         silver.cnpj_do_cupom(c.cnpj_emitente, c.chave_acesso)  AS cnpj_emitente,
+         c.cnpj_emitente                                        AS cnpj_emitente_lido
+  FROM silver.cupons_cabecalho c
+)
 SELECT
   c.*,
   coalesce(c.chave_acesso, c.file_hash)                         AS cupom_id,
-  coalesce(c.nome_estabelecimento, 'NÃO IDENTIFICADO')          AS estabelecimento,
+  coalesce(f.nome_exibicao, upper(trim(c.nome_estabelecimento)), 'NÃO IDENTIFICADO') AS estabelecimento,
   CAST(date_trunc('MONTH', c.data_emissao) AS DATE)             AS mes_referencia
-FROM silver.cupons_cabecalho c
+FROM cupons c
+LEFT JOIN silver.vw_fornecedores f ON f.cnpj = c.cnpj_emitente
 WHERE c.status_extracao = 'OK'
   AND c.data_emissao IS NOT NULL
 QUALIFY row_number() OVER (
@@ -53,9 +67,38 @@ SELECT
   c.mes_referencia,
   c.estabelecimento,
   c.cnpj_emitente,
-  coalesce(i.descricao_normalizada, upper(i.descricao_produto)) AS produto
+  p.chave_produto,
+  coalesce(d.produto_canonico, i.descricao_normalizada, upper(i.descricao_produto)) AS produto
 FROM silver.cupons_itens i
-JOIN gold.vw_cupons_validos c ON c.file_hash = i.file_hash;
+JOIN gold.vw_cupons_validos c ON c.file_hash = i.file_hash
+LEFT JOIN silver.vw_itens_produto p ON p.file_hash = i.file_hash AND p.numero_item = i.numero_item
+LEFT JOIN silver.produtos_dicionario d ON d.chave_produto = p.chave_produto;
+
+-- COMMAND ----------
+
+-- Fornecedores: um por CNPJ, com o que foi comprado em cada um
+CREATE OR REPLACE TABLE gold.fornecedores
+COMMENT 'Um fornecedor por CNPJ: nome de exibição, dados públicos da Receita, cupons e total gasto'
+AS
+SELECT
+  f.cnpj,
+  f.cnpj_raiz,
+  f.nome_exibicao                                   AS estabelecimento,
+  f.origem_nome,
+  f.razao_social,
+  f.nome_fantasia,
+  f.municipio,
+  f.uf,
+  f.cnae_descricao                                  AS atividade,
+  f.situacao_cadastral,
+  f.matriz_filial,
+  count(DISTINCT c.cupom_id)                        AS qtd_cupons,
+  CAST(coalesce(sum(c.valor_total), 0) AS DECIMAL(14,2)) AS total_gasto,
+  CAST(min(c.data_emissao) AS DATE)                 AS primeira_compra,
+  CAST(max(c.data_emissao) AS DATE)                 AS ultima_compra
+FROM silver.vw_fornecedores f
+LEFT JOIN gold.vw_cupons_validos c ON c.cnpj_emitente = f.cnpj
+GROUP BY ALL;
 
 -- COMMAND ----------
 
@@ -148,6 +191,7 @@ WINDOW w AS (PARTITION BY produto, unidade, estabelecimento ORDER BY mes_referen
 
 -- COMMAND ----------
 
-SELECT 'gastos_mensais' AS tabela, count(*) AS linhas FROM gold.gastos_mensais
+SELECT 'fornecedores' AS tabela, count(*) AS linhas FROM gold.fornecedores
+UNION ALL SELECT 'gastos_mensais', count(*) FROM gold.gastos_mensais
 UNION ALL SELECT 'gastos_por_categoria', count(*) FROM gold.gastos_por_categoria
 UNION ALL SELECT 'evolucao_preco_produtos', count(*) FROM gold.evolucao_preco_produtos;

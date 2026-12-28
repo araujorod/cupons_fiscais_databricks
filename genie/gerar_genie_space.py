@@ -30,15 +30,35 @@ def oculta(*nomes):
     return [{"column_name": n, "exclude": True} for n in nomes]
 
 
-ESTAB = desc("estabelecimento", "Nome do estabelecimento (mercado, loja) onde a compra foi feita.",
+ESTAB = desc("estabelecimento", "Nome do estabelecimento (mercado, loja) onde a compra foi feita, um por CNPJ "
+             "(nome fantasia ou razão social na Receita Federal).",
              ["loja", "mercado", "supermercado", "local"], categ=True)
 MES = desc("mes_referencia", "Primeiro dia do mês da compra (data de emissão do cupom).", ["mês", "competência"])
 CAT_IA = desc("categoria_ia", "Categoria do item classificada pela IA (ex.: Hortifruti, Açougue, Bebidas, Limpeza).",
               ["categoria", "tipo de gasto"], categ=True)
-PRODUTO = desc("produto", "Nome padronizado do produto (MAIÚSCULAS, sem acento: TIPO VARIANTE TAMANHO MARCA).",
+PRODUTO = desc("produto", "Nome canônico do produto no dicionário (MAIÚSCULAS, sem acento), igual para o mesmo "
+               "código de barras ou código da loja.",
                ["item", "mercadoria"], categ=True)
 
+CNPJ = desc("cnpj_emitente", "CNPJ do estabelecimento (corrigido pela chave de acesso), 14 posições.", ["cnpj"])
+
 tables = [
+    {"identifier": f"{G}.fornecedores", "column_configs": cols(
+        ESTAB,
+        desc("cnpj", "CNPJ completo do estabelecimento (chave), 14 posições. Cada filial tem o seu.", ["cnpj"]),
+        desc("cnpj_raiz", "8 primeiras posições do CNPJ: iguais para todas as filiais da mesma empresa/rede.",
+             ["rede", "empresa"]),
+        desc("razao_social", "Razão social na Receita Federal.", ["nome oficial", "empresa"]),
+        desc("municipio", "Cidade do estabelecimento.", ["cidade"], categ=True),
+        desc("uf", "Estado do estabelecimento.", ["estado"]),
+        desc("atividade", "Atividade principal (CNAE) na Receita, ex.: supermercados, postos de combustível.",
+             ["ramo", "segmento", "tipo de loja"]),
+        desc("qtd_cupons", "Quantidade de cupons (compras) no estabelecimento.", ["compras", "visitas"]),
+        desc("total_gasto", "Total pago (após descontos) em todas as compras no estabelecimento.", ["gasto", "valor pago"]),
+        desc("primeira_compra", "Data da primeira compra registrada."),
+        desc("ultima_compra", "Data da compra mais recente.", ["última vez"]),
+        *oculta("origem_nome", "nome_fantasia", "situacao_cadastral", "matriz_filial"),
+    )},
     {"identifier": f"{G}.evolucao_preco_produtos", "column_configs": cols(
         PRODUTO, ESTAB, MES, CAT_IA,
         desc("preco_medio", "Preço unitário médio pago no mês, neste estabelecimento.", ["preço", "valor unitário"]),
@@ -68,8 +88,10 @@ tables = [
         desc("valor_desconto", "Desconto total do cupom."),
         desc("forma_pagamento", "Forma de pagamento informada no cupom.", ["pagamento", "cartão", "pix"], categ=True),
         desc("cupom_id", "Identificador único do cupom (chave de acesso ou hash da foto)."),
+        CNPJ,
         *oculta("file_path", "file_name", "texto_ocr", "resposta_ia", "mensagem_erro", "modelo_ia",
-                "metodo_extracao", "status_extracao", "processado_em", "nome_estabelecimento", "soma_itens"),
+                "metodo_extracao", "status_extracao", "processado_em", "nome_estabelecimento", "soma_itens",
+                "cnpj_emitente_lido"),
     )},
     {"identifier": f"{G}.vw_itens_validos", "column_configs": cols(
         PRODUTO, ESTAB, MES, CAT_IA,
@@ -77,7 +99,7 @@ tables = [
         desc("valor_unitario", "Preço unitário pago.", ["preço"]),
         desc("quantidade", "Quantidade comprada (unidades ou kg, conforme a coluna unidade)."),
         desc("data_emissao", "Data e hora da compra.", ["data da compra"]),
-        *oculta("descricao_normalizada", "processado_em", "codigo_produto"),
+        *oculta("descricao_normalizada", "processado_em", "codigo_produto", "chave_produto", "cnpj_emitente"),
     )},
 ]
 
@@ -95,6 +117,9 @@ EX = [
     ("Quanto paguei por iogurte em cada compra?",
      f"SELECT i.data_emissao, i.estabelecimento, i.produto, i.quantidade, i.valor_unitario, i.valor_total_item "
      f"FROM {G}.vw_itens_validos i WHERE i.produto ILIKE '%IOGURTE%' ORDER BY i.data_emissao DESC"),
+    ("Em quais lojas eu mais gastei?",
+     f"SELECT f.estabelecimento, f.municipio, f.atividade, f.qtd_cupons, f.total_gasto, f.ultima_compra "
+     f"FROM {G}.fornecedores f WHERE f.qtd_cupons > 0 ORDER BY f.total_gasto DESC"),
     ("Quais foram minhas maiores compras?",
      f"SELECT c.data_emissao, c.estabelecimento, c.valor_total, c.valor_desconto, c.forma_pagamento, c.qtd_itens "
      f"FROM {G}.vw_cupons_validos c ORDER BY c.valor_total DESC LIMIT 10"),
@@ -107,6 +132,7 @@ AMOSTRAS = [
     "Quais produtos ficaram mais caros?",
     "Quanto economizei com descontos?",
     "Quais itens comprei na última compra?",
+    "Em quais lojas eu compro e em que cidade?",
 ]
 
 INSTRUCOES = """## PURPOSE
@@ -117,6 +143,8 @@ INSTRUCOES = """## PURPOSE
 - Gasto por categoria vem dos itens (antes dos descontos do cupom), por isso soma um pouco mais que o valor pago; avise quando comparar os dois.
 - "Este mês"/"último mês" = maior mes_referencia com dados, não necessariamente o mês corrente.
 - Para procurar um produto pelo nome, use ILIKE no produto padronizado (maiúsculas, sem acento).
+- "Loja", "mercado", "fornecedor" = estabelecimento. Dados da loja (cidade, atividade, CNPJ) ficam em fornecedores, ligada aos cupons por cnpj_emitente = cnpj.
+- "Rede" (todas as filiais de uma empresa) = agrupar por cnpj_raiz em fornecedores.
 
 ## DATA QUALITY NOTES
 - variacao_percentual e percentual_participacao já estão em % (0-100), não divida por 100.
@@ -135,12 +163,18 @@ space = {
         "text_instructions": [{"id": gid("instr"), "content": [INSTRUCOES]}],
         "example_question_sqls": sorted([{"id": gid("ex:" + q), "question": [q], "sql": [s]} for q, s in EX],
                                         key=lambda x: x["id"]),
-        "join_specs": [{
+        "join_specs": sorted([{
             "id": gid("join:cupom-itens"),
             "left": {"identifier": f"{G}.vw_cupons_validos", "alias": "vw_cupons_validos"},
             "right": {"identifier": f"{G}.vw_itens_validos", "alias": "vw_itens_validos"},
             "sql": ["`vw_cupons_validos`.`cupom_id` = `vw_itens_validos`.`cupom_id`",
-                    "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_MANY--"]}],
+                    "--rt=FROM_RELATIONSHIP_TYPE_ONE_TO_MANY--"]},
+            {
+            "id": gid("join:cupom-fornecedor"),
+            "left": {"identifier": f"{G}.vw_cupons_validos", "alias": "vw_cupons_validos"},
+            "right": {"identifier": f"{G}.fornecedores", "alias": "fornecedores"},
+            "sql": ["`vw_cupons_validos`.`cnpj_emitente` = `fornecedores`.`cnpj`",
+                    "--rt=FROM_RELATIONSHIP_TYPE_MANY_TO_ONE--"]}], key=lambda j: j["id"]),
     },
 }
 destino = os.path.join(os.path.dirname(os.path.abspath(__file__)), "financas_cupons.genie.json")

@@ -32,11 +32,12 @@ saber que ficou pronto. Esforço estimado: **P** = até 1 h · **M** = meio dia 
 
 | # | Item | Esforço | O que fazer | Pronto quando |
 |---|---|---|---|---|
-| 2.1 | Dicionário de produtos | M | Tabela `silver.produtos_dicionario` (nome normalizado → produto canônico), alimentada por `ai_similarity` ou revisão manual, e usada na Gold | O mesmo produto não aparece em 2 linhas na evolução de preços |
+| 2.1 | ~~Dicionário de produtos~~ ✅ feito em 28/12/2026: chave por GTIN, código da loja ou descrição, ajuste manual e sugestões com `ai_similarity` (124 → 106 nomes) | M | Tabela `silver.produtos_dicionario` (nome normalizado → produto canônico), alimentada por `ai_similarity` ou revisão manual, e usada na Gold | O mesmo produto não aparece em 2 linhas na evolução de preços |
 | 2.2 | Cupom longo em 2 fotos | M | Juntar fotos com a mesma `chave_acesso`, ou parte de cima e de baixo, num só cupom (unir os itens e deduplicar pelo `numero_item`) | Um cupom fotografado em 2 partes gera um só cupom completo |
 | 2.3 | Validação na SEFAZ | G | Usar a chave de acesso ou o QR Code para consultar a NFC-e e comparar total e itens com o extraído | Coluna `validado_sefaz` e divergências apontadas |
 | 2.4 | Privacidade na Silver | P | Aplicar `ai_mask` (CPF, nome) em `texto_ocr` e `resposta_ia`, ou apagar `content` da Bronze depois de N dias | Nenhum CPF legível nas tabelas |
 | 2.5 | Benchmarks do Genie | M | Criar de 20 a 30 perguntas de avaliação com SQL de referência e rodar a avaliação do Genie | Precisão medida e acima de 90% |
+| 2.6 | ~~Cadastro de fornecedores~~ ✅ feito em 28/12/2026: CNPJ corrigido pela chave de acesso e pelos dígitos verificadores, dados da Receita pela BrasilAPI, um nome por CNPJ (`gold.fornecedores`) | M | Tabela de fornecedores com chave no CNPJ | Cada CNPJ aparece com um único nome |
 
 ## Fase 3 · Novas funcionalidades
 
